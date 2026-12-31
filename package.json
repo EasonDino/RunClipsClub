@@ -1,0 +1,20 @@
+{
+  "name": "runclipsclub",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "npx --yes http-server -c-1 -p 8080 .",
+    "test": "node --test",
+    "sample": "node tools/make-sample.mjs",
+    "vendor": "esbuild tools/vendor-entry.js --bundle --minify --format=esm --legal-comments=inline --outfile=vendor/libs.js",
+    "single": "node tools/build-single.mjs"
+  },
+  "devDependencies": {
+    "@mapbox/vector-tile": "3.0.0",
+    "@xmldom/xmldom": "^0.9.0",
+    "esbuild": "0.28.2",
+    "mediabunny": "1.66.8",
+    "pbf": "5.2.1",
+    "three": "0.188.0"
+  }
+}

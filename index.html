@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RunClipsClub｜把跑步紀錄變成 3D 軌跡影片</title>
+<meta name="description" content="上傳 Garmin TCX 或 GPX，在瀏覽器裡產生 3D 軌跡影片與每公里配速圖。">
+<meta name="theme-color" content="#e6eae7">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23b8371f'/%3E%3Cpath d='M6 9h20M6 16h14M6 23h17' stroke='%23fff' stroke-width='4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header>
+  <h1>RunClipsClub</h1>
+  <p>把跑步紀錄變成 3D 軌跡影片與配速圖。檔案只在你的裝置上處理，不會上傳。</p>
+</header>
+<main>
+  <form id="settings" onsubmit="return false">
+    <section>
+      <h2>跑步紀錄</h2>
+      <p class="hint">TCX 或 GPX 至少選一個。兩個都有時以 TCX 為主。</p>
+      <div class="drops">
+        <div class="drop" id="drop-tcx"><label><input type="file" id="file-tcx" accept=".tcx,.xml,application/vnd.garmin.tcx+xml,application/xml,text/xml,application/octet-stream"><b>選擇 TCX 檔</b></label><button type="button" aria-label="移除 TCX 檔">移除</button></div>
+        <div class="drop" id="drop-gpx"><label><input type="file" id="file-gpx" accept=".gpx,.xml,application/gpx+xml,application/xml,text/xml,application/octet-stream"><b>選擇 GPX 檔</b></label><button type="button" aria-label="移除 GPX 檔">移除</button></div>
+      </div>
+      <button type="button" class="link" id="sample">沒有檔案？用範例路線試試</button>
+      <p id="notice" class="notice" role="status" hidden></p>
+      <div id="summary" hidden>
+        <dl><div><dt>總里程</dt><dd><span id="s-km"></span><i>km</i></dd></div><div><dt id="s-tl">移動時間</dt><dd id="s-time"></dd></div><div><dt>平均配速</dt><dd><span id="s-pace"></span><i>/km</i></dd></div></dl>
+        <p class="hint" id="s-len"></p>
+      </div>
+    </section>
+    <section><h2>風格</h2><div id="styles" class="styles"></div></section>
+    <section>
+      <h2>畫面比例</h2>
+      <div class="seg"><label><input type="radio" name="ratio" value="9:16" checked><span>9:16<small>IG、Shorts</small></span></label><label><input type="radio" name="ratio" value="16:9"><span>16:9<small>YouTube</small></span></label></div>
+    </section>
+    <section class="fields">
+      <label class="field"><span>標題</span><input type="text" id="title" maxlength="30" placeholder="例如：大稻埕晨跑"></label>
+      <label class="switch"><span>隱藏起終點<small>起終點 200 公尺內不顯示軌跡，數據不受影響</small></span><input type="checkbox" id="privacy"></label>
+      <details><summary>更多設定</summary>
+        <label class="field"><span>地形起伏 <output id="exag-v">3.0 倍</output></span><input type="range" id="exag" min="1" max="6" step="0.5" value="3"></label>
+        <div class="field"><span>時間計算</span><div class="seg"><label><input type="radio" name="basis" value="moving" checked><span>移動時間<small>扣除停下</small></span></label><label><input type="radio" name="basis" value="elapsed"><span>總時間<small>含停下</small></span></label></div></div>
+        <label class="field"><span>影片畫質</span><select id="quality"><option value="1080">1080p</option><option value="720">720p（較快，適合手機）</option></select></label>
+      </details>
+    </section>
+    <div class="go"><button type="button" id="go" class="primary" disabled>開始產生</button></div>
+  </form>
+
+  <div id="results" data-tall="true">
+    <div id="progress" hidden aria-live="polite"><div class="p-row"><span id="p-label"></span><span id="p-num"></span></div><div class="p-track"><div id="p-bar"></div></div><div class="p-row"><small>輸出時請不要切換分頁或鎖定螢幕</small><button type="button" class="link" id="cancel">取消</button></div></div>
+    <section class="result">
+      <h2>影片</h2>
+      <div class="seg"><label><input type="radio" name="v-tab" value="pace" checked><span>軌跡＋配速</span></label><label><input type="radio" name="v-tab" value="track"><span>純軌跡</span></label></div>
+      <div class="frame" id="v-frame"><p id="v-empty"></p><video id="video" controls playsinline loop muted hidden></video></div>
+      <div class="acts"><a id="v-dl" class="primary off">下載 MP4 <small></small></a><button type="button" id="v-share" hidden>分享或存到相簿</button></div>
+    </section>
+    <section class="result">
+      <h2>配速圖</h2>
+      <div class="seg"><label><input type="radio" name="i-tab" value="card" checked><span>完整圖</span></label><label><input type="radio" name="i-tab" value="cut"><span>去背</span></label></div>
+      <div class="frame" id="i-frame"><p id="i-empty">配速圖會出現在這裡</p><img id="image" alt="每公里配速圖預覽" hidden></div>
+      <div class="acts"><a id="i-dl" class="primary off">下載 PNG <small></small></a><button type="button" id="i-share" hidden>分享或存到相簿</button></div>
+    </section>
+  </div>
+</main>
+<footer>
+  <p>地圖資料：<a href="https://cloudless.eox.at">EOxCloudless</a> by EOX IT Services GmbH（Contains modified Copernicus Sentinel data 2016，<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）、<a href="https://openfreemap.org">OpenFreeMap</a> <a href="https://www.openmaptiles.org/">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>、<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a>。產生時只會向這些服務要求路線周邊的地圖。</p>
+</footer>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
