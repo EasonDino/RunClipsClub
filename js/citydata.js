@@ -86,14 +86,14 @@ const rng = (s) => () => (s = (s * 48271) % 2147483647) / 2147483647;
 const bump = (v, a, b) => clamp((v - a) / (b - a));
 
 /** 街屋：一列一列排，遇到路、水、綠地就讓開 */
-export function makeHouses(d) {
+export function makeHouses(d, lot = 1) {
   const rnd = rng(20270101), out = [], H = S / 2 - .28, lane = .16;
   const towers = d.tall.map((t) => [t.cx, t.cz, .35 + Math.max(...t.ring.map((p) => Math.hypot(p[0] - t.cx, p[1] - t.cz)))]);
   const low = (x, z) => Math.min(1, ...d.marks.map((l) => .42 + .58 * bump(Math.hypot(x - l.x, z - l.z), l.r + .3, l.r + 2.2))); // 地標周圍的樓壓低，才看得見
   for (let z = -H; z < H;) {
-    const dp = .42 + rnd() * .2;
+    const dp = (.42 + rnd() * .2) * lot;
     for (let x = -H; x < H;) {
-      const hm0 = d.cell(d.hgt, x, z), w = .36 + rnd() * .34 + bump(hm0, 20, 60) * .3, s = rnd(), a = rnd(), b = rnd(), c = rnd(), gap = rnd();
+      const hm0 = d.cell(d.hgt, x, z), w = (.36 + rnd() * .34 + bump(hm0, 20, 60) * .3) * lot, s = rnd(), a = rnd(), b = rnd(), c = rnd(), gap = rnd();
       const cx = x + w / 2, cz = z + dp / 2; x += w + (gap < .22 ? lane : .035);
       if (cx + w / 2 > H || cz + dp / 2 > H) continue;
       const P = [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0], [0, -1], [0, 1], [-1, 0], [1, 0]].map(([p, q]) => [cx + p * w / 2, cz + q * dp / 2]);
@@ -103,7 +103,7 @@ export function makeHouses(d) {
       if (a > p) continue;
       if (towers.some((t) => Math.hypot(cx - t[0], cz - t[1]) < t[2])) continue;
       const hm = d.cell(d.hgt, cx, cz) || 9;
-      const h = (.42 + b * .5 + bump(hm, 8, 30) * (.25 + .55 * b) + bump(hm, 25, 65) * (.5 + 1.5 * c) + (d.at(d.mask.main, cx, cz) ? .4 + c * .6 : 0) * clamp(p)) * 1.5 * low(cx, cz);
+      const h = (.42 + b * .5 + bump(hm, 8, 30) * (.25 + .55 * b) + bump(hm, 25, 65) * (.5 + 1.5 * c) + (d.at(d.mask.main, cx, cz) ? .4 + c * .6 : 0) * clamp(p)) * 1.5 * (.6 + .4 * lot) * low(cx, cz);
       out.push({ x: cx, z: cz, w, d: dp, h, s });
     }
     z += dp + (rnd() < .5 ? lane : .05);

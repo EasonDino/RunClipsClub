@@ -22,7 +22,7 @@ export class Hud {
   secAt(km) { let s = 0, d = 0; const m = km * 1000; for (const k of this.stats.splits) { const p = clamp((m - d) / k.meters); s += k.sec * p; d += k.meters; if (p < 1) return s; } return m >= this.stats.total - 1 ? this.stats.time : s; }
 
   ctx(g, km) {
-    const { t, look, stats, cut } = this, halo = cut && (t.mode === 2 ? 'rgba(255,255,255,.95)' : 'rgba(255,253,246,.95)');
+    const { t, look, stats, cut } = this, halo = cut && (t.dark ? t.bg[1] : t.mode === 2 ? 'rgba(255,255,255,.95)' : 'rgba(255,253,246,.95)');
     const put = (s, x, y, px, al, col, flat) => { g.textAlign = al; g.textBaseline = 'alphabetic'; if (halo && !flat && col !== '#fff') { g.strokeStyle = halo; g.lineJoin = 'round'; g.lineWidth = Math.max(5, px * .2); g.strokeText(s, x, y); } g.fillStyle = col; g.fillText(s, x, y); return g.measureText(s).width; };
     const num = (s, x, y, px, { col = t.ink, al = 'left', flat } = {}) => { g.font = fontCss(look.font, px * (look.font === 6 ? .84 : 1)); return put(s, x, y, px, al, col, flat); };
     // 標題有字型沒收錄的字時，整行改用系統字型，避免一行混兩種字
@@ -52,7 +52,7 @@ export class Hud {
     const c = this.ctx(g, km), t = this.t, tot = (this.stats.total / 1000).toFixed(2), right = x + w;
     c.num('km', right, y + 72, 58, { al: 'right', col: t.num }); const pw = c.zh(`配速 ${c.avg}`, right, y, 42, { al: 'right' }); c.zh(this.title || '跑步里程', x, y, 42, { max: w - pw - 40 });
     g.font = fontCss(this.look.font, 400); const m = g.measureText(tot), fw = m.width, asc = m.actualBoundingBoxAscent, px = Math.min(400 * (w - 105) / fw, 400 * maxH / asc), s = km.toFixed(2);
-    g.save(); g.font = fontCss(this.look.font, px); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; const by = y + 46 + asc * px / 400; if (this.cut) { g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 22; g.lineJoin = 'round'; g.strokeText(s, x - 6, by); } g.fillStyle = t.num; g.fillText(s, x - 6, by); g.restore();
+    g.save(); g.font = fontCss(this.look.font, px); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; const by = y + 46 + asc * px / 400; if (this.cut) { g.strokeStyle = t.dark ? t.bg[1] : 'rgba(255,255,255,.95)'; g.lineWidth = 22; g.lineJoin = 'round'; g.strokeText(s, x - 6, by); } g.fillStyle = t.num; g.fillText(s, x - 6, by); g.restore();
     return by;
   }
   panel(g, km) { g.save(); this.look.panel.draw(this.ctx(g, km)); g.restore(); }

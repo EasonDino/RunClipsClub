@@ -1,7 +1,8 @@
 import { readActivityFile, mergeActivity, sameActivity, TrackError } from './parse.js';
 import { analyze, fmtKm, fmtPace, fmtTime, videoSeconds, kmAt, MAX_SECONDS } from './stats.js';
 import { buildRoute } from './route.js';
-import { MODELS, FONTS, loadFonts } from './themes.js';
+import { MODELS, PALETTES, theme, FONTS, loadFonts } from './themes.js';
+import { THUMBS } from './model-thumbs.js';
 import { PANELS } from './panels.js';
 import { loadDem, loadVector, clearTileCache } from './tiles.js';
 import { blockArea, cityData } from './citydata.js';
@@ -11,7 +12,7 @@ import { pickSize, encode } from './encode.js';
 
 const $ = (s) => document.querySelector(s), $$ = (s) => document.querySelectorAll(s);
 const mobile = matchMedia('(pointer: coarse)').matches;
-const state = { files: [], act: null, model: 'paper', font: 6, panel: 'bib', picked: {}, busy: null, out: {}, video: 'pace', image: 'cover' };
+const state = { files: [], act: null, model: 'paper', palette: '', font: 6, panel: 'bib', picked: {}, busy: null, out: {}, video: 'pace', image: 'cover' };
 
 /* ---------- 檔案 ---------- */
 const say = (msg, kind = '') => { const n = $('#notice'); n.textContent = msg; n.className = `notice ${kind}`; n.hidden = !msg; };
@@ -70,12 +71,15 @@ function refresh() {
 $$('[name=basis]').forEach((r) => r.addEventListener('change', refresh));
 
 /* ---------- 外觀 ---------- */
-const look = (panel = state.panel) => ({ model: MODELS[state.model], font: +state.font, panel: PANELS.find((p) => p.id === panel), wide: radio('scale') === 'wide' });
-$('#models').innerHTML = Object.values(MODELS).map((m) => `<label class="opt"><input type="radio" name="model" value="${m.id}"><svg viewBox="0 0 90 56" aria-hidden="true"><rect width="90" height="56" fill="${m.bg[1]}"/><path d="M45 50 8 36v5l37 15 37-15v-5z" fill="${m.slab}"/><path d="M45 20 82 35 45 50 8 35z" fill="${m.ground}"/>${[[22, 31, 9], [34, 27, 15], [47, 25, 24], [58, 30, 12], [68, 34, 8], [38, 37, 9], [52, 40, 11]].map(([x, y, h], i) => `<g ${m.edge ? `stroke="${m.edge[0]}" stroke-width=".7"` : ''}><path d="M${x - 5} ${y}l5 2v${-h}l-5-2z" fill="${m.b[i % m.b.length]}"/><path d="M${x + 5} ${y}l-5 2v${-h}l5-2z" fill="${m.b[i % m.b.length]}" style="filter:brightness(.8)"/><path d="M${x - 5} ${y - h}l5-2 5 2-5 2z" fill="${m.roof || m.b[i % m.b.length]}"/></g>`).join('')}<path d="M14 35 40 45 74 34" fill="none" stroke="${m.track}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${m.name}</span></label>`).join('');
+const look = (panel = state.panel) => ({ model: theme(state.model, state.palette), font: +state.font, panel: PANELS.find((p) => p.id === panel), wide: radio('scale') === 'wide' });
+$('#models').innerHTML = Object.values(MODELS).map((m) => `<label class="opt"><input type="radio" name="model" value="${m.id}"><img src="${THUMBS[m.id]}" width="240" height="160" alt=""><span>${m.name}</span></label>`).join('');
+const chip = (id, name, cols) => `<label class="opt"><input type="radio" name="palette" value="${id}"><i class="chip" aria-hidden="true">${cols.map((c) => `<b style="background:${c}"></b>`).join('')}</i><span>${name}</span></label>`;
+$('#palettes').innerHTML = chip('', '模型預設', ['#e9e9e4', '#c9a77c', '#a6cfdc', '#ffc4c9', '#8f9f82']) + Object.values(PALETTES).map((p) => chip(p.id, p.name, [p.bg[1], p.b[2], p.roofs[0], p.num, p.track])).join('');
 $('#fonts').innerHTML = Object.entries(FONTS).map(([k, f]) => `<label class="opt"><input type="radio" name="font" value="${k}"><i style='font:${f.css.replace('1px', '34px/44px')}'>5:27</i><span>${f.name}</span></label>`).join('');
 $('#panels').innerHTML = PANELS.map((p) => `<label class="opt"><input type="radio" name="panel" value="${p.id}"><canvas width="392" height="176" aria-hidden="true"></canvas><span>${p.name}</span></label>`).join('');
-function syncLook() { for (const k of ['model', 'font', 'panel']) { const r = document.querySelector(`[name=${k}][value="${state[k]}"]`); if (r) r.checked = true; } $('#p-note').textContent = look().panel.note; }
+function syncLook() { for (const k of ['model', 'palette', 'font', 'panel']) { const r = document.querySelector(`[name=${k}][value="${state[k]}"]`); if (r) r.checked = true; } $('#p-note').textContent = look().panel.note; }
 $('#models').addEventListener('change', (e) => { state.model = e.target.value; const m = MODELS[state.model]; if (!state.picked.font) state.font = m.font; if (!state.picked.panel) state.panel = m.panel; syncLook(); thumbs(); });
+$('#palettes').addEventListener('change', (e) => { state.palette = e.target.value; thumbs(); });
 $('#fonts').addEventListener('change', (e) => { state.font = +e.target.value; state.picked.font = true; thumbs(); });
 $('#panels').addEventListener('change', (e) => { state.panel = e.target.value; state.picked.panel = true; syncLook(); });
 $$('[name=scale]').forEach((r) => r.addEventListener('change', () => thumbs()));
@@ -102,7 +106,7 @@ async function generate() {
   let lock, city;
   const act = state.act, st = act.stats, tall = radio('ratio') === '9:16', title = $('#title').value.trim(), want = +$('#quality').value;
   const d = new Date(st.start * 1000), date = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
-  const base = `runclips-${date.replaceAll('.', '')}-${fmtKm(st.total)}km-${state.model}-${state.panel}`;
+  const base = `runclips-${date.replaceAll('.', '')}-${fmtKm(st.total)}km-${state.model}${state.palette && `-${state.palette}`}-${state.panel}`;
   document.documentElement.style.setProperty('--ratio', tall ? '9 / 16' : '16 / 9'); $('#results').dataset.tall = tall;
   try {
     progress('準備中', 0); show();
@@ -127,7 +131,7 @@ async function generate() {
 
     progress('蓋城市', 0.16); await pause(40);
     const data = cityData({ area, vec, route, landmarks: $('#marks').checked }); await pause();
-    city = new City({ model: MODELS[state.model], city: data, route, area, dem, vec, exaggeration: +$('#exag').value, mobile }); await pause();
+    city = new City({ model: args.look.model, city: data, route, area, dem, vec, exaggeration: +$('#exag').value, mobile }); await pause();
     city.build();
     if (data.sparse && city.houses.length > 50) notes.push('這一帶的公開地圖很少標示建築，樓房是依市區範圍估計的。');
 

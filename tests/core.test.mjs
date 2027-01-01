@@ -174,3 +174,20 @@ test('版本號：年.月.當月序號，台北時間', async () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(stamp(html, new Date()).html, /<p id="version">版本 0\.\d+\.\d+\.\d+<span>更新 <time/);
 });
+
+test('每種模型都能套用每種色系', async () => {
+  globalThis.document ??= { fonts: { load: async () => {} } };
+  const { MODELS, PALETTES, theme } = await import('../js/themes.js'), hex = /^#[0-9a-f]{6}$/;
+  assert.equal(Object.keys(MODELS).length, 13); assert.equal(Object.keys(PALETTES).length, 10);
+  for (const m in MODELS) for (const p of ['', ...Object.keys(PALETTES)]) { const t = theme(m, p), at = `${m}/${p}`;
+    assert.equal(t.id, m);
+    for (const k of ['num', 'ink', 'sub', 'ground', 'road', 'lane', 'park', 'field', 'water', 'plaza', 'slab', 'rim', 'soil', 'track']) assert.match(t[k], hex, `${at} ${k}`);
+    for (const c of [...t.bg, ...t.b, ...t.tree, ...Object.values(t.mark), t.sun[0], t.amb[0], t.amb[1]]) assert.match(c, hex, at);
+    assert.equal(t.sun[2].length, 3, at);
+  }
+  assert.equal(theme('paper').track, '#ff3b1f'); // 原本三種模型的原色不變
+  // 文字與底色對比：主要文字 4.5 以上、次要 3 以上
+  const L = (h) => { const v = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
+  const cr = (a, b) => { const [x, y] = [L(a), L(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+  for (const p in PALETTES) for (const bg of PALETTES[p].bg) { const t = theme('wood', p); assert.ok(cr(t.ink, bg) > 4.5, `${p} ink`); assert.ok(cr(t.sub, bg) > 3, `${p} sub ${cr(t.sub, bg).toFixed(2)}`); assert.ok(cr(t.band, '#ffffff') > 3, `${p} band ${cr(t.band, '#ffffff').toFixed(2)}`); }
+});

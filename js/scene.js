@@ -2,6 +2,7 @@
 import * as T from '../vendor/libs.js';
 import { buildHeights, makeCanvas } from './terrain.js';
 import { buildLandmark, blocks } from './landmarks.js';
+import { buildHouse, buildTower, regrid, NOISE, SKIN, HATCH } from './forms.js';
 import { S, makeHouses, makeTrees, groundCanvas, towerH } from './citydata.js';
 
 T.ColorManagement.enabled = false;
@@ -44,9 +45,10 @@ export class City {
     this.Y = Float32Array.from(H.grid, (h) => { const y = Math.max(0, h - lo) * k; return y < 2.2 ? y : 2.2 + 2.6 * (1 - Math.exp(-(y - 2.2) / 2.6)); });
     this.relief = Math.max(...this.Y);
 
-    this.houses = makeHouses(d); this.trees = makeTrees(d, mobile ? 2200 : 3600);
+    this.houses = makeHouses(d, t.lot); this.trees = makeTrees(d, mobile ? 2200 : 3600);
     this.setupRoute();
     this.azimuth = this.pickAzimuth();
+    this.houses = regrid(this.houses, t.form, d);
     if (d.marks.length) { // 地標優先：整段影片裡會擋到地標的樓不蓋（200 公尺以上的超高樓本身就是地標，保留）
       const A = [-.4, -.27, -.15, -.02, .1].map((a) => this.azimuth + a), lot = (x, z) => this.ground(x, z), low = Math.min(...d.marks.map((l) => lot(l.x, l.z))), free = (x, z, h, w) => !blocks(d.marks, A, PITCH, x, z, h + Math.max(0, lot(x, z) - low), w);
       this.houses = this.houses.filter((b) => free(b.x, b.z, b.h, Math.max(b.w, b.d) / 2));
@@ -101,32 +103,38 @@ export class City {
     r.setPixelRatio(1); r.setClearColor(0, 0); r.outputColorSpace = T.LinearSRGBColorSpace; r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap;
     const sc = this.sc = new T.Scene(); this.cam = new T.PerspectiveCamera(27, 1, 1, 400); this.u = { uGrow: { value: 1 } };
     const head = 'uniform float uGrow;attribute float aBase;float grow(float y,float s){float g=clamp(uGrow*1.7-fract(s*7.)*.7,0.,1.);g=1.-pow(1.-g,3.);return aBase+(y-aBase)*g;}';
-    const grow = (s) => { Object.assign(s.uniforms, this.u); s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${head}attribute vec2 aUv;attribute vec3 aInfo;varying vec2 vU;varying vec3 vI;varying float vRoof;`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvU=aUv;vI=aInfo;vRoof=step(.5,normal.y);transformed.y=grow(transformed.y,aInfo.x);'); };
+    const grow = (s) => { Object.assign(s.uniforms, this.u); s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${head}attribute vec2 aUv;attribute vec3 aInfo;varying vec2 vU;varying vec3 vI;varying float vRoof;varying vec3 vP;`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvP=position;vU=aUv;vI=aInfo;vRoof=step(.5,normal.y);transformed.y=grow(transformed.y,aInfo.x);'); };
 
-    const m = new Mesher(), pick = (s) => t.b[Math.floor(s * 997) % t.b.length];
+    const m = new Mesher(), pick = (s) => t.b[Math.floor(s * 997) % t.b.length], tile = (s) => rgb(t.roofs ? t.roofs[Math.floor(s * 613) % t.roofs.length] : t.roof || pick(s));
+    const marks = () => { m.plain = true; m.keepUv = t.mode === 2; for (const l of d.marks) buildLandmark(m, l, { ...t.mark, rgb }, this.ground(l.x, l.z) + .02, this.azimuth - .35); m.plain = false; }; // 地標牆面不套用窗格
+    if (t.form) { // 半透明材質需要由遠到近排序，地標先畫
+      marks(); const far = this.azimuth - .15, depth = (x, z) => -Math.sin(far) * x + Math.cos(far) * z;
+      const jobs = this.houses.map((b) => [depth(b.x, b.z), () => this.house(m, b, pick, tile)]); this.towers(m, pick, (o) => jobs.push([depth(o.x, o.z), () => buildTower(m, t.form, { ...o, tile: tile(o.s) })]));
+      jobs.sort((a, b) => a[0] - b[0]).forEach((j) => j[1]());
+    } else {
     for (const b of this.houses) {
       const k = .92 + .16 * ((b.s * 71) % 1), col = rgb(pick(b.s)).map((v) => Math.min(1, v * k)), roof = t.roof ? rgb(t.roof).map((v) => v * (.86 + .28 * ((b.s * 53) % 1))) : col;
       const g = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([p, q]) => this.ground(b.x + p * b.w / 2, b.z + q * b.d / 2)), y0 = Math.min(...g) - .02, h = b.h + (Math.max(...g) - y0) * .6, w = t.mode === 2 ? b.w * .95 : b.w, dp = t.mode === 2 ? b.d * .95 : b.d;
       if (b.h > 2) { m.box(b.x, b.z, w, dp, y0, y0 + h * .34, b.s, col, roof, y0); m.box(b.x, b.z, w * .84, dp * .84, y0 + h * .34, y0 + h * .9, b.s, col, roof, y0); m.box(b.x, b.z, w * .5, dp * .5, y0 + h * .9, y0 + h, b.s, col, roof, y0); }
       else { m.box(b.x, b.z, w, dp, y0, y0 + h, b.s, col, roof, y0); if (!t.mode && b.s > .45) m.box(b.x + w * .2 * (b.s > .7 ? 1 : -1), b.z, w * .3, dp * .38, y0 + h, y0 + h + .1, b.s, col, roof, y0); }
     }
-    this.towers(m, pick);
-    m.plain = true; m.keepUv = t.mode === 2; // 地標牆面不套用窗格
-    for (const l of d.marks) buildLandmark(m, l, { ...t.mark, rgb }, this.ground(l.x, l.z) + .02, this.azimuth - .35);
-    m.plain = false;
+    this.towers(m, pick); marks();
+    }
     for (const q of d.roads.filter((a) => a.via).slice(0, 400)) this.viaduct(m, q);
 
-    const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .85, metalness: 0 });
+    const hatchInk = `vec3(${rgb(t.line || '#333333').map((v) => v.toFixed(3))})`;
+    const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .85, metalness: 0, transparent: t.skin === 'glass' });
     mat.onBeforeCompile = (s) => {
       grow(s); s.uniforms.wA = { value: new T.Color(t.windows || '#000') };
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 wA;varying vec2 vU;varying vec3 vI;varying float vRoof;')
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 wA;varying vec3 vP;varying vec2 vU;varying vec3 vI;varying float vRoof;' + (SKIN[t.skin] ? NOISE : ''))
         .replace('#include <color_fragment>', `#include <color_fragment>
         { float wall=1.-vRoof; diffuseColor.rgb*=mix(1.,mix(.55,1.,smoothstep(0.,.55,vU.y)),wall);
           ${t.windows ? `vec2 q=vec2(vU.x/.125,vU.y/.165),f=fract(q),fw=fwidth(q);float far=smoothstep(.45,1.1,max(fw.x,fw.y));
-          float win=mix(step(.2,f.x)*step(f.x,.8)*step(.24,f.y)*step(f.y,.80),.34,far)*wall*step(.12,vU.y)*step(.05,vU.x)*step(vU.x,vI.y-.05); diffuseColor.rgb=mix(diffuseColor.rgb,wA,win*.55);` : ''} }`)
+          float win=mix(step(.2,f.x)*step(f.x,.8)*step(.24,f.y)*step(f.y,.80),.34,far)*wall*step(.12,vU.y)*step(.05,vU.x)*step(vU.x,vI.y-.05); diffuseColor.rgb=mix(diffuseColor.rgb,wA,win*.55);` : ''} ${SKIN[t.skin] || ''} }`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           ${t.mode === 2 ? `{ float W=vI.y,H=vRoof>.5?-vI.z:vI.z; float r=.11; vec2 e=vec2((1.-smoothstep(0.,r,vU.x))-smoothstep(W-r,W,vU.x),vRoof>.5?(1.-smoothstep(0.,r,vU.y))-smoothstep(H-r,H,vU.y):-smoothstep(H-r,H,vU.y));
             vec3 dx=dFdx(vViewPosition),dy=dFdy(vViewPosition);vec2 ux=dFdx(vU),uy=dFdy(vU);float det=ux.x*uy.y-ux.y*uy.x; if(abs(det)>1e-9){vec3 tU=normalize((dx*uy.y-dy*ux.y)/det),tV=normalize((dy*ux.x-dx*uy.x)/det);normal=normalize(normal+.75*(e.x*tU+e.y*tV));} }` : ''}`);
+      if (t.skin === 'etch') s.fragmentShader = s.fragmentShader.replace('#include <dithering_fragment>', HATCH(hatchInk, '1.-vRoof'));
     };
     if (m.p.length) {
       const mesh = new T.Mesh(m.geo(), mat); mesh.castShadow = mesh.receiveShadow = true;
@@ -134,17 +142,18 @@ export class City {
       if (t.edge) {
         const eg = new T.BufferGeometry(); eg.setAttribute('position', new T.BufferAttribute(new Float32Array(m.e), 3)); eg.setAttribute('aBase', new T.BufferAttribute(new Float32Array(m.eg), 1));
         const em = new T.LineBasicMaterial({ color: t.edge[0], transparent: true, opacity: t.edge[1] }); em.onBeforeCompile = (s) => { Object.assign(s.uniforms, this.u); s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${head}`).replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y=grow(transformed.y,0.);'); };
-        this.edges = new T.LineSegments(eg, em); sc.add(this.edges);
+        this.edges = new T.LineSegments(eg, em); this.edges.renderOrder = 1; sc.add(this.edges);
       }
     }
     if (this.trees.length) {
-      const im = this.treeMesh = new T.InstancedMesh(t.mode === 2 ? new T.SphereGeometry(1, 10, 8) : new T.IcosahedronGeometry(1, 0), new T.MeshStandardMaterial({ roughness: .95, flatShading: t.mode !== 2 }), this.trees.length), M = new T.Matrix4(), c = new T.Color();
+      const im = this.treeMesh = new T.InstancedMesh(t.tree3 === 'cone' ? new T.ConeGeometry(1, 2.4, 5) : t.tree3 === 'cube' ? new T.BoxGeometry(1.7, 1.7, 1.7) : t.mode === 2 || t.tree3 === 'ball' ? new T.SphereGeometry(1, 10, 8) : new T.IcosahedronGeometry(1, 0), new T.MeshStandardMaterial({ roughness: .95, flatShading: t.mode !== 2 && t.tree3 !== 'ball' }), this.trees.length), M = new T.Matrix4(), c = new T.Color();
       this.trees.forEach((o, i) => { const q = o.r * (t.mode === 2 ? 1.15 : 1); M.makeScale(q, q * 1.25, q); M.setPosition(o.x, this.ground(o.x, o.z) + q * 1.05, o.z); im.setMatrixAt(i, M); im.setColorAt(i, c.set(t.tree[o.s > .5 ? 1 : 0]).multiplyScalar(.88 + o.s * .24)); });
       im.castShadow = im.receiveShadow = true; sc.add(im);
     }
     this.land();
     const sun = new T.DirectionalLight(t.sun[0], t.sun[1]), a = this.azimuth, [sx, sy, sz] = t.sun[2]; // 光跟著觀看方位走，永遠從鏡頭左前方打過來
     sun.position.set(sx * Math.cos(a) - sz * Math.sin(a), sy, sx * Math.sin(a) + sz * Math.cos(a)).multiplyScalar(2.4); sun.castShadow = true;
+    if (t.skin === 'glass') sun.shadow.intensity = .5;
     sun.shadow.mapSize.set(this.mobile ? 2048 : 4096, this.mobile ? 2048 : 4096); sun.shadow.bias = -.0006; sun.shadow.normalBias = .03;
     Object.assign(sun.shadow.camera, { left: -23, right: 23, top: 23, bottom: -23, near: 1, far: 100 }); sc.add(sun, new T.HemisphereLight(...t.amb));
 
@@ -154,7 +163,13 @@ export class City {
     }
   }
 
-  towers(m, pick) {
+  house(m, b, pick, tile) {
+    const { t } = this, e = b.w / 2, f = b.d / 2, g = [[-e, -f], [e, -f], [e, f], [-e, f]].map(([p, q]) => this.ground(b.x + p, b.z + q)), y = Math.min(...g) - .02;
+    const col = rgb(pick(b.s)).map((v) => Math.min(1, v * (.93 + .14 * ((b.s * 71) % 1))));
+    buildHouse(m, t.form, { ...b, y, h: b.h + (Math.max(...g) - y) * .6, col, roof: t.roof ? rgb(t.roof) : col, tile: tile(b.s) });
+  }
+
+  towers(m, pick, add) {
     const { t, d } = this, wide = d.tall.length && S / 30, done = [];
     for (const b of d.tall) {
       const R = Math.max(...b.ring.map((p) => Math.hypot(p[0] - b.cx, p[1] - b.cz))), far = R < .24, k = far ? .4 / Math.max(R, .01) : b.h > 200 ? 1.35 : 1;
@@ -165,6 +180,7 @@ export class City {
       let area = 0; ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]; area += p[0] * q[1] - q[0] * p[1]; }); if (area > 0) ring = ring.reverse();
       const s = Math.abs(Math.sin(b.cx * 91.7 + b.cz * 37.3) * 437.5) % 1, col = rgb(pick(s)), roof = t.roof ? rgb(t.roof) : col, y0 = this.ground(b.cx, b.cz) - .02;
       const lo = far ? y0 : y0 + (b.min > 3 ? towerH(b.min) : 0), hi = y0 + towerH(b.h) * (far ? .75 : 1);
+      if (add && hi > lo) { add({ x: b.cx, z: b.cz, ring, r: Math.max(.3, Math.sqrt(Math.abs(area) / 2 / Math.PI) * 1.1), lo, hi, s, col, roof, y: y0 }); continue; }
       if (wide && hi > lo) m.prism(ring, ring, lo, hi, s, col, roof, y0);
     }
   }
@@ -182,7 +198,9 @@ export class City {
     for (let j = 0, p = 0; j < G; j++) for (let i = 0; i < G; i++, p++) { pos.set([i * st - S / 2, this.Y[p], j * st - S / 2], p * 3); uv.set([i / (G - 1), j / (G - 1)], p * 2); if (i < G - 1 && j < G - 1) idx.push(p, p + G, p + 1, p + 1, p + G, p + G + 1); }
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('uv', new T.BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
     const size = Math.min(this.mobile ? 2048 : 4096, this.r.capabilities.maxTextureSize), tex = new T.CanvasTexture(groundCanvas(t, this.d, this.houses, size)); tex.flipY = false; tex.anisotropy = 8; tex.colorSpace = T.NoColorSpace;
-    const gm = new T.Mesh(g, new T.MeshStandardMaterial({ map: tex, roughness: .95 })); gm.receiveShadow = true; gm.castShadow = this.relief > .6; sc.add(gm);
+    const gmat = new T.MeshStandardMaterial({ map: tex, roughness: .95 });
+    if (t.skin === 'etch') gmat.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP=position;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <dithering_fragment>', HATCH(`vec3(${rgb(t.line).map((v) => v.toFixed(3))})`, '0.')); };
+    const gm = new T.Mesh(g, gmat); gm.receiveShadow = true; gm.castShadow = this.relief > .6; sc.add(gm);
     // 地形剖面側牆
     const W = [], wall = (p, q) => { const a = [pos[p * 3], pos[p * 3 + 1], pos[p * 3 + 2]], b = [pos[q * 3], pos[q * 3 + 1], pos[q * 3 + 2]]; W.push(...a, a[0], -.1, a[2], ...b, ...b, a[0], -.1, a[2], b[0], -.1, b[2]); };
     for (let i = 0; i < G - 1; i++) { wall(i, i + 1); wall((G - 1) * G + i, (G - 1) * G + i + 1); wall(i * G, (i + 1) * G); wall(i * G + G - 1, (i + 1) * G + G - 1); }
