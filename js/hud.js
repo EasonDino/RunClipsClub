@@ -1,0 +1,106 @@
+// 文字、數字與面板的排版；影片、封面圖、配速圖共用
+import { fontCss, ZHF, ZH_FALLBACK } from './themes.js';
+import { CHARS } from '../vendor/fonts/chars.js';
+import { CREDIT } from './tiles.js';
+import { fmtPace, fmtTime } from './stats.js';
+import { makeCanvas } from './terrain.js';
+
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), ease = (t) => 1 - (1 - t) ** 3;
+
+/** 一趟跑步要顯示的資料。look = { model, font, panel, wide } */
+export class Hud {
+  constructor({ look, stats, route, title, basis, quadrant = 0, cut = false }) {
+    Object.assign(this, { look, stats, route, title, basis, cut, t: look.model });
+    const sp = stats.splits, full = sp.filter((s) => s.full), worst = Math.max(...(full.length ? full : sp).map((s) => s.pace)), lo = stats.bestPace / worst;
+    // 放大差異：最慢的完整公里 = 35%，最快 = 100%
+    this.len = sp.map((s) => (look.wide && lo < .999 ? clamp(.35 + .65 * (s.ratio - lo) / (1 - lo), .12, 1) : s.ratio));
+    const q = quadrant, turn = (x, y) => [[x, y], [y, -x], [-x, -y], [-y, x]][q]; // 小地圖與鏡頭同方向
+    const e = Math.max(1, Math.floor(route.n / 700)); this.rp = [];
+    for (let i = 0; i < route.n; i += e) this.rp.push({ p: turn(route.mx[i], route.my[i]), hide: route.hidden[i], km: i / (route.n - 1) * stats.total / 1000 });
+    const l = route.n - 1; this.rp.push({ p: turn(route.mx[l], route.my[l]), hide: route.hidden[l], km: stats.total / 1000 });
+  }
+  secAt(km) { let s = 0, d = 0; const m = km * 1000; for (const k of this.stats.splits) { const p = clamp((m - d) / k.meters); s += k.sec * p; d += k.meters; if (p < 1) return s; } return m >= this.stats.total - 1 ? this.stats.time : s; }
+
+  ctx(g, km) {
+    const { t, look, stats, cut } = this, halo = cut && (t.mode === 2 ? 'rgba(255,255,255,.95)' : 'rgba(255,253,246,.95)');
+    const put = (s, x, y, px, al, col, flat) => { g.textAlign = al; g.textBaseline = 'alphabetic'; if (halo && !flat && col !== '#fff') { g.strokeStyle = halo; g.lineJoin = 'round'; g.lineWidth = Math.max(5, px * .2); g.strokeText(s, x, y); } g.fillStyle = col; g.fillText(s, x, y); return g.measureText(s).width; };
+    const num = (s, x, y, px, { col = t.ink, al = 'left', flat } = {}) => { g.font = fontCss(look.font, px * (look.font === 6 ? .84 : 1)); return put(s, x, y, px, al, col, flat); };
+    // 標題有字型沒收錄的字時，整行改用系統字型，避免一行混兩種字
+    const zh = (s, x, y, px, { col = t.ink, al = 'left', w = 700, flat, max } = {}) => { const f = [...s].every((c) => c.charCodeAt(0) < 256 || CHARS.includes(c)) ? ZHF : ZH_FALLBACK; g.font = `${w} ${px}px ${f}`; if (max && g.measureText(s).width > max) { while (s.length > 1 && g.measureText(s + '…').width > max) s = s.slice(0, -1); s += '…'; } return put(s, x, y, px, al, col, flat); };
+    const tot = stats.total / 1000, done = km >= tot - 1e-6;
+    const rows = stats.splits.map((s, i) => { const L = s.meters / 1000, q = clamp((km - i) / L + 1e-9); return { i, label: s.full ? String(s.km) : Math.min(L, .99).toFixed(2).replace(/^0/, ''), pace: fmtPace(s.pace), q: ease(q), len: this.len[i], done: q >= 1 - 1e-6, best: s.best && q >= 1 - 1e-6, tail: !s.full }; });
+    const path = ([bx, by, bw, bh]) => {
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (const { p, hide } of this.rp) if (!hide) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+      const k = Math.min(bw / Math.max(x1 - x0, 1e-12), bh / Math.max(y1 - y0, 1e-12)), f = (r) => (r.hide ? null : [bx + bw / 2 + (r.p[0] - (x0 + x1) / 2) * k, by + bh / 2 + (r.p[1] - (y0 + y1) / 2) * k]);
+      const all = this.rp.map(f), at = (v) => { const i = clamp(Math.round(v / tot * (all.length - 1)), 0, all.length - 1); return all[i]; }, n = clamp(Math.round(km / tot * (all.length - 1)), 0, all.length - 1);
+      const step = tot <= 10 ? 1 : tot <= 21.2 ? 5 : 10, marks = []; for (let v = step; v <= tot; v += step) marks.push({ km: v, at: at(v), done: km >= v });
+      return { all, done: all.slice(0, n + 1), at: all[n], marks, segs: stats.splits.map((_, i) => all.slice(Math.round(i / tot * (all.length - 1)), Math.min(n, Math.round((i + 1) / tot * (all.length - 1))) + 1)) };
+    };
+    const cells = (o, fn) => { // 選讓字最大的欄數
+      const n = rows.length, min = o.min || 110; let b = null;
+      for (let cols = 1; cols <= 4; cols++) { const per = Math.ceil(n / cols), gap = cols > 1 ? 22 : 0, cw = (o.w - gap * (cols - 1)) / cols, s = Math.min(1, o.h / per / o.pitch, cw / (o.fixed + min)); if (!b || s > b.s * 1.06) b = { cols, per, gap, cw, s }; }
+      const ph = Math.min(o.h / b.per, o.pitch * 1.25 * b.s), off = b.cols === 1 ? 0 : Math.max(0, (o.h - ph * b.per) / 2);
+      for (let c = 0; c < b.cols && o.top; c++) { if (b.cols > 1) break; g.save(); g.translate(o.x, o.y); g.scale(b.s, b.s); o.top(b.cw / b.s); g.restore(); }
+      rows.forEach((r, i) => { const c = Math.floor(i / b.per), j = i % b.per; g.save(); g.translate(o.x + c * (b.cw + b.gap), o.y + off + j * ph + (ph - o.pitch * b.s) / 2); g.scale(b.s, b.s); fn(r, b.cw / b.s, i, j); g.restore(); });
+    };
+    return { g, t, num, zh, rows, path, cells, cut, km: km.toFixed(2), total: fmtTime(done ? stats.time : this.secAt(km)), totalLabel: this.basis === 'elapsed' ? '總時間' : '移動時間', avg: fmtPace(km > .03 ? (done ? stats.time : this.secAt(km)) / km : stats.splits[0].pace),
+      credits: (x, y, col) => { if (!this.noCredit) { g.font = '400 20px Arial,sans-serif'; put(CREDIT, x, y, 20, 'right', col); } } };
+  }
+
+  /** 標題、大數字、均速。box = [x, y, w, 最大字高] */
+  head(g, km, [x, y, w, maxH]) {
+    const c = this.ctx(g, km), t = this.t, tot = (this.stats.total / 1000).toFixed(2), right = x + w;
+    c.num('km', right, y + 72, 58, { al: 'right', col: t.num }); const pw = c.zh(`配速 ${c.avg}`, right, y, 42, { al: 'right' }); c.zh(this.title || '跑步里程', x, y, 42, { max: w - pw - 40 });
+    g.font = fontCss(this.look.font, 400); const m = g.measureText(tot), fw = m.width, asc = m.actualBoundingBoxAscent, px = Math.min(400 * (w - 105) / fw, 400 * maxH / asc), s = km.toFixed(2);
+    g.save(); g.font = fontCss(this.look.font, px); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; const by = y + 46 + asc * px / 400; if (this.cut) { g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 22; g.lineJoin = 'round'; g.strokeText(s, x - 6, by); } g.fillStyle = t.num; g.fillText(s, x - 6, by); g.restore();
+    return by;
+  }
+  panel(g, km) { g.save(); this.look.panel.draw(this.ctx(g, km)); g.restore(); }
+}
+
+export function backdrop(g, t, w, h) { const b = g.createLinearGradient(0, 0, 0, h); t.bg.forEach((c, i) => b.addColorStop([0, .55, 1][i], c)); g.fillStyle = b; g.fillRect(0, 0, w, h); }
+
+/** 畫面配置。單位：直式寬 1080、橫式高 1080 */
+export function layout(w, h, withPanel) {
+  const tall = h > w, u = Math.min(w, h) / 1080;
+  const o = tall ? (withPanel ? { D: 119, ox: .5, oy: .452 } : { D: 108, ox: .5, oy: .5 }) : (withPanel ? { D: 86, ox: .745, oy: .56 } : { D: 66, ox: .5, oy: .54 });
+  return { w, h, u, tall, withPanel, ...o, head: tall ? [84, 236, 912, 372] : [72, 112, 860, 330], panel: tall ? [540, 1330, .96] : [464, 640, .86] };
+}
+
+let grainCache = null;
+function grain(g, w, h) {
+  if (!grainCache || grainCache.width !== w || grainCache.height !== h) { const c = grainCache = makeCanvas(w, h), q = c.getContext('2d'); let s = 9; const r = () => (s = s * 16807 % 2147483647) / 2147483647; for (let i = 0; i < 6000; i++) { q.strokeStyle = r() > .5 ? 'rgba(110,80,50,.07)' : 'rgba(255,255,250,.2)'; const x = r() * w, y = r() * h, a = r() * 6.3; q.beginPath(); q.moveTo(x, y); q.lineTo(x + Math.cos(a) * 16, y + Math.sin(a) * 16); q.stroke(); } }
+  g.drawImage(grainCache, 0, 0);
+}
+function marker(g, t, [x, y], sec) {
+  const r = 13, k = (sec * 1.3) % 1; g.save(); g.globalAlpha = (1 - k) * .8; g.strokeStyle = t.track; g.lineWidth = 4; g.beginPath(); g.arc(x, y, r + k * 44, 0, 7); g.stroke(); g.globalAlpha = 1;
+  const a = g.createRadialGradient(x, y, 4, x, y, 60); a.addColorStop(0, t.track + 'cc'); a.addColorStop(1, t.track + '00'); g.fillStyle = a; g.beginPath(); g.arc(x, y, 60, 0, 7); g.fill();
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.lineWidth = 5; g.strokeStyle = t.track; g.stroke(); g.restore();
+}
+
+/** 畫一格影片：背景 → 大數字 → 城市 → 跑者 → 面板 */
+export function drawFrame(g, L, city, hud, km, sec, o) {
+  const t = hud.t, p = city.render(km, sec, o);
+  g.setTransform(1, 0, 0, 1, 0, 0); backdrop(g, t, L.w, L.h);
+  const scaled = (fn) => { g.save(); g.scale(L.u, L.u); fn(); g.restore(); };
+  if (L.withPanel) scaled(() => hud.head(g, km, L.head));
+  g.drawImage(city.canvas, 0, 0);
+  if (p && sec > 1) scaled(() => marker(g, t, [p[0] / L.u, p[1] / L.u], sec));
+  if (t.grain) grain(g, L.w, L.h);
+  scaled(() => { const [cx, y, k] = L.panel; if (L.withPanel) { g.translate(cx, y); g.scale(k, k); g.translate(-540, -1440); hud.panel(g, km); } else hud.ctx(g, km).credits(L.w / L.u - 40, L.h / L.u - 36, t.sub); });
+}
+
+/** 靜態配速圖（不含城市），直式 4:5。cut = 去背，裁到內容高度 */
+export function renderCard(args, cut) {
+  const hud = new Hud({ ...args, cut }), W = 1080, t = hud.t, km = args.stats.total / 1000; hud.noCredit = true; // 這張沒有地圖資料
+  const content = makeCanvas(W, 1200), q = content.getContext('2d');
+  hud.ctx(q, km).zh(args.date, 84, 50, 30, { col: t.sub }); const by = hud.head(q, km, [84, 118, 912, cut ? 340 : 400]);
+  q.save(); q.translate(0, by + 72 - 1440); hud.panel(q, km); q.restore();
+  const used = Math.ceil(by + 72 + 415), H = cut ? used + 20 : 1350, c = makeCanvas(W, H), g = c.getContext('2d');
+  if (!cut) { backdrop(g, t, W, H); if (t.grain) grain(g, W, H); }
+  g.drawImage(content, 0, cut ? 0 : Math.round((H - used) / 2)); return c;
+}
+/** 面板縮圖 */
+export function renderThumb(canvas, args) {
+  const hud = new Hud(args), g = canvas.getContext('2d'), k = canvas.width / 980; hud.noCredit = true; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = hud.t.bg[1]; g.fillRect(0, 0, canvas.width, canvas.height); g.scale(k, k); g.translate(-50, -1412); hud.panel(g, args.stats.total / 1000);
+}

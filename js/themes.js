@@ -1,45 +1,32 @@
-// 四種風格的顏色、字體與裝飾設定；影片與配速圖共用同一份
-const ZH = '"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif';
+// 三種城市模型、三種數字字型。編號沿用選稿時的編號
+const ZH = '"RCC Sans","PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif';
+export const ZHF = ZH;
+export const ZH_FALLBACK = '"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif';
 
-export const THEMES = {
-  real: {
-    id: 'real', name: '寫實', shader: 0, sat: true, buildings: false,
-    bg: ['#1b2b33', '#0b1317'],
-    track: '#ff5a1f', casing: '#ffffff', ghost: '#ffb394', future: '#ffffff', glow: 0,
-    num: '"Barlow Condensed"', zh: `"RCC Sans",${ZH}`, numWeight: 700, zhWeight: 700,
-    text: '#ffffff', sub: '#b9c7cc', bar: '#8fb8c4', best: '#ff5a1f', trough: 'rgba(255,255,255,.13)',
-    panel: 'rgba(11,19,23,.72)', halo: 'rgba(0,0,0,.65)', marker: '#ffffff',
-  },
-  hand: {
-    id: 'hand', name: '手繪', shader: 1, sat: false, buildings: true,
-    bg: ['#f6eed9', '#eadfc2'],
-    track: '#d23c2a', casing: '#fff8e6', ghost: '#dc8a79', future: '#6d5647', glow: 0,
-    num: '"Caveat Brush"', zh: `"RCC Kai","LXGW WenKai TC",${ZH}`, numWeight: 400, zhWeight: 700,
-    text: '#3a2c25', sub: '#79665a', bar: '#6f9f98', best: '#d23c2a', trough: 'rgba(58,44,37,.10)',
-    panel: 'rgba(250,243,224,.90)', halo: 'rgba(255,250,235,.95)', marker: '#d23c2a',
-  },
-  cyber: {
-    id: 'cyber', name: '賽博龐克', shader: 2, sat: false, buildings: true,
-    bg: ['#1c0b3a', '#05020d'],
-    track: '#fcee0a', casing: '#2a0638', ghost: '#8f8a1c', future: '#b04bff', glow: 1, glowColor: '#ff9d00',
-    num: '"Chakra Petch"', zh: `"RCC Sans",${ZH}`, numWeight: 700, zhWeight: 700,
-    text: '#eafcff', sub: '#8fa9d9', bar: '#12c9e0', best: '#fcee0a', trough: 'rgba(120,80,255,.20)',
-    panel: 'rgba(8,3,24,.80)', halo: 'rgba(6,0,24,.85)', marker: '#ffffff', edge: '#ff2e88',
-  },
-  waste: {
-    id: 'waste', name: '廢土', shader: 3, sat: false, buildings: true,
-    bg: ['#c08a52', '#4b2f1e'],
-    track: '#ffc21a', casing: '#1b120c', ghost: '#8d6a2a', future: '#2c1d13', glow: 0,
-    num: '"Saira Stencil One"', zh: `"RCC Sans",${ZH}`, numWeight: 400, zhWeight: 700,
-    text: '#f1e4c6', sub: '#bfa582', bar: '#a9502b', best: '#ffc21a', trough: 'rgba(241,228,198,.10)',
-    panel: 'rgba(28,19,13,.84)', halo: 'rgba(20,12,7,.85)', marker: '#ffc21a',
-  },
+export const MODELS = {
+  paper: { id: 'paper', no: 3, name: '白模', panel: 'bib', font: 6,
+    bg: ['#f3f3f0', '#e4e4df', '#d2d2cb'], num: '#1d1e20', ink: '#1d1e20', sub: '#6c6d6c',
+    ground: '#eeeeea', road: '#d5d5cf', lane: '#eeeeea', park: '#dfe2da', field: '#e3e0d8', water: '#cfd6d8', plaza: '#f4f4f1', slab: '#c9a77c', rim: '#e9e9e4', soil: '#d9d8d1',
+    b: ['#fbfbf9', '#f4f4f1', '#ffffff', '#efefeb'], roof: '#ffffff', tree: ['#dfe3d8', '#d3d9ca'],
+    sun: ['#fff6e6', 3.1, [-11, 13, 6]], amb: ['#ffffff', '#cfcfc8', 1.35], track: '#ff3b1f' },
+  sketch: { id: 'sketch', no: 7, name: '手繪', panel: 'marker', font: 7, mode: 3, windows: '#8a7566', grain: 1,
+    bg: ['#f8f0dc', '#f3e7cb', '#ecdcb8'], num: '#c8382a', ink: '#3a2c25', sub: '#7c6858',
+    ground: '#f4e8cc', road: '#fffaf0', lane: '#e6d6b4', park: '#c4d49a', field: '#eed3a2', water: '#a6cfdc', plaza: '#f9f1de', slab: '#d9bd8c', rim: '#a8814f', soil: '#d8bf90',
+    b: ['#fbeed2', '#f3d9b4', '#f6c9a8', '#dfe3cf', '#f9e3b8', '#e9cdbd'], roof: '#fff6e2', tree: ['#8fae62', '#a8c077'],
+    sun: ['#fff3d8', 2.0, [-11, 12, 6]], amb: ['#ffffff', '#f0dcb8', 1.8], track: '#d23c2a', edge: ['#4a372c', .85] },
+  clay: { id: 'clay', no: 9, name: '黏土', panel: 'tape', font: 7, mode: 2,
+    bg: ['#ffdfe4', '#ffe9dc', '#dff0ea'], num: '#ff6f7d', ink: '#5a4560', sub: '#94809a',
+    ground: '#fdeee2', road: '#d9cdea', lane: '#ffffff', park: '#b5e0bd', field: '#ffd9a8', water: '#a5d8f3', plaza: '#fff6ee', slab: '#f6b5bd', rim: '#ffffff', soil: '#f3d3c4',
+    b: ['#ffc4c9', '#ffe0b0', '#bfe3d4', '#c9d3f7', '#f3cdee', '#fff3e4', '#ffd0b4'], roof: null, tree: ['#7fcaa0', '#98d8ac'],
+    sun: ['#fff2e0', 2.3, [-10, 14, 7]], amb: ['#ffffff', '#ffd9d0', 1.7], track: '#6a4df4' },
 };
+export const FONTS = {
+  2: { name: '窄體', css: '700 1px "Barlow Condensed"', k: 1 },
+  6: { name: '模板', css: '400 1px "Saira Stencil One"', k: .84 },
+  7: { name: '筆刷', css: '400 1px "Caveat Brush"', k: 1 },
+};
+export const fontCss = (id, px) => FONTS[id].css.replace('1px', `${px}px`) + ',sans-serif';
 
-export async function loadFonts(theme) {
-  const zh = '總里程時間移動經過平均配速公里最快起終點範例日月潭環湖';
-  await Promise.allSettled([
-    document.fonts.load(`${theme.numWeight} 40px ${theme.num}`, '0123456789:.kmKM/'),
-    document.fonts.load(`${theme.zhWeight} 40px ${theme.zh.split(',')[0]}`, zh),
-  ]);
+export async function loadFonts() {
+  await Promise.allSettled([...Object.values(FONTS).map((f) => document.fonts.load(f.css.replace('1px', '60px'), '0123456789.:km')), document.fonts.load('700 40px "RCC Sans"', '總里程')]);
 }

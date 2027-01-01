@@ -8,4 +8,4 @@
 | @mapbox/vector-tile | 3.0.0 | BSD-3-Clause | https://github.com/mapbox/vector-tile-js |
 
 字型（授權全文見 `vendor/fonts/licenses/`）：
-Barlow Condensed、Caveat Brush、Chakra Petch、Saira Stencil One、Noto Sans TC（裁切為 `rcc-sans.woff2`）、LXGW WenKai TC（裁切為 `rcc-kai.woff2`）。
+Barlow Condensed、Caveat Brush、Saira Stencil One、Noto Sans TC（裁切為 `rcc-sans.woff2`）。

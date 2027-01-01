@@ -103,6 +103,9 @@ export const fmtTime = (s) => {
   const mm = String(Math.floor((r % 3600) / 60)), ss = String(r % 60).padStart(2, '0');
   return h ? `${h}:${mm.padStart(2, '0')}:${ss}` : `${mm}:${ss}`;
 };
-export const fmtKm = (m) => (Math.floor(m / 10) / 100).toFixed(2);
-/** 影片秒數：進場 1 秒 + 每公里 1 秒 + 退場 1 秒 */
-export const videoSeconds = (m) => m / 1000 + 2;
+export const fmtKm = (m) => (m / 1000).toFixed(2);
+export const MAX_SECONDS = 15;
+/** 影片秒數：進場 1 秒 + 每公里 1 秒 + 退場 1 秒，最長 15 秒；更長的里程以加速播放塞進去 */
+export const videoSeconds = (m) => Math.min(m / 1000 + 2, MAX_SECONDS);
+/** 影片第 sec 秒跑到第幾公里 */
+export const kmAt = (sec, m) => Math.min(m / 1000, Math.max(0, (sec - 1) / (videoSeconds(m) - 2)) * m / 1000);

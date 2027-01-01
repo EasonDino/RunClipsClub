@@ -1,13 +1,13 @@
 # RunClipsClub
 
-上傳 Garmin 的 TCX 或 GPX，在瀏覽器裡產生 3D 軌跡影片（MP4）與每公里配速圖（PNG）。
+上傳 Garmin 的 FIT、TCX 或 GPX，在瀏覽器裡產生 3D 方塊城市軌跡影片（MP4，15 秒內）與每公里配速圖（PNG）。
 純靜態網頁，沒有後端。跑步檔案只在使用者的裝置上處理。
 
 ## 執行
 
 ```bash
 npm start        # http://localhost:8080
-npm test         # 解析、分段、隱私的單元測試
+npm test         # 檔案解析、分段、影片長度、隱私的單元測試
 npm run single   # 打包成 dist/runclipsclub.html，雙擊即可試用
 ```
 
@@ -17,27 +17,37 @@ npm run single   # 打包成 dist/runclipsclub.html，雙擊即可試用
 
 | 項目 | 內容 |
 |---|---|
-| 影片長度 | 進場 1 秒 + 每公里 1 秒 + 退場 1 秒，30 fps，H.264 |
-| 輸出 | 軌跡＋配速影片、純軌跡影片、配速圖、去背配速圖 |
-| 比例 | 9:16（IG、Shorts）、16:9（YouTube） |
-| 鏡頭 | 45 度俯角；全景 → 跟隨 → 全景 |
-| 地形 | 預設誇張 3 倍。離路線很遠的高山會柔性壓縮，避免擋住鏡頭 |
-| 長條長度 | 該公里速度 ÷ 最快完整公里速度。不足 1 公里的尾段不列入最快 |
-| 移動時間 | 速度低於 0.6 m/s 視為停下；可切換為總時間 |
+| 輸入 | FIT、TCX、GPX，或 Garmin「匯出原始檔」的 ZIP。同一次活動可放多個檔，優先順序 FIT > TCX > GPX |
+| 影片長度 | 進場 1 秒 + 每公里 1 秒 + 退場 1 秒，最長 15 秒。超過 13 公里時軌跡加速播放 |
+| 輸出 | 軌跡＋配速影片、純軌跡影片、封面圖、配速圖、去背配速圖 |
+| 比例 | 9:16（IG、Shorts）、16:9（YouTube）；30 fps、H.264 |
+| 城市模型 | 白模、手繪、黏土 |
+| 數字字型 | 窄體、模板、筆刷 |
+| 配速面板 | 跑道、號碼布、立體樓塊、收據、刻度尺、麥克筆、膠囊、方塊格、紙膠帶、分段上色 |
+| 長條長度 | 等比例：該公里速度 ÷ 最快完整公里速度。放大差異：最慢 35%、最快 100% |
 | 隱私 | 隱藏起終點至少 200 公尺內的軌跡，中途再次經過也會隱藏 |
+
+### 城市怎麼來的
+
+方塊以路線為中心，大小隨路線調整。道路、水域、綠地與 65 公尺以上的高樓取自 OpenStreetMap 的真實位置。
+一般樓房依當地的建築密度與高度重新排成放大版的街屋，**不是逐棟還原**；建築資料不足的地區依市區範圍估計。
+樓高與地形起伏都刻意誇張。
 
 ## 程式結構
 
 | 檔案 | 用途 |
 |---|---|
-| `js/parse.js` | TCX / GPX 解析與合併 |
-| `js/stats.js` | 距離、移動時間、每公里分段 |
+| `js/fit.js` | FIT 與 ZIP 解析 |
+| `js/parse.js` | TCX / GPX 解析、格式判斷、多檔合併 |
+| `js/stats.js` | 距離、移動時間、每公里分段、影片長度 |
 | `js/route.js` | 投影、隱私遮蔽、重新取樣 |
 | `js/tiles.js` | 圖資來源與下載 |
-| `js/terrain.js` | 高程格網、地表貼圖、建築輪廓 |
-| `js/themes.js`、`js/shaders.js` | 四種風格 |
+| `js/terrain.js` | 高程格網 |
+| `js/citydata.js` | 圖資 → 方塊城市（道路、街屋、高樓、樹） |
 | `js/scene.js` | 3D 場景與鏡頭 |
-| `js/card.js` | 配速圖與影片疊圖 |
+| `js/themes.js` | 三種模型與三種字型 |
+| `js/panels.js` | 十種配速面板。新增面板時用 `c.cells` 畫列，公里數多時會自動分欄 |
+| `js/hud.js` | 影片與圖片排版 |
 | `js/encode.js` | MP4 輸出 |
 | `js/app.js` | 介面流程 |
 
@@ -46,9 +56,8 @@ npm run single   # 打包成 dist/runclipsclub.html，雙擊即可試用
 
 ## 圖資授權
 
-輸出的影片已印上來源標示，請勿移除。
+輸出的影片與封面圖已印上來源標示，請勿移除。
 
-- 衛星影像：EOxCloudless 2016（圖層 `s2cloudless_3857`），CC BY 4.0。**2018 年以後的圖層是非商用授權，不要直接換年份。**
 - 道路、水域、建築：OpenFreeMap © OpenMapTiles，Data from OpenStreetMap
 - 高程：[Terrain Tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)（Mapzen / AWS Open Data）
 
@@ -56,4 +65,4 @@ npm run single   # 打包成 dist/runclipsclub.html，雙擊即可試用
 
 ## 瀏覽器
 
-需要 WebGL 2 與 WebCodecs：Chrome / Edge 94+、Safari 16.4+。不支援 1080p 編碼的裝置會自動改用 720p。
+需要 WebGL 2 與 WebCodecs：Chrome / Edge 94+、Safari 16.4+。讀 ZIP 需要 Chrome 103+ 或 Safari 16.4+。不支援 1080p 編碼的裝置會自動改用 720p。

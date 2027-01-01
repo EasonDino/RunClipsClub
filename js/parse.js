@@ -1,5 +1,7 @@
-// TCX / GPX 解析。輸出統一格式的軌跡點：{t:秒(epoch), lat, lon, ele, dist}
+// 活動檔解析（FIT 見 fit.js）。輸出統一格式的軌跡點：{t:秒(epoch), lat, lon, ele, dist}
 // dist 為裝置記錄的累積公尺；沒有就是 null，由 stats.js 以座標計算。
+
+import { isFit, isZip, parseFit, unzip } from './fit.js';
 
 const els = (node, name) => Array.from(node.getElementsByTagNameNS('*', name));
 const child = (node, name) => {
@@ -101,27 +103,45 @@ function fillPositions(points) {
   return out;
 }
 
-/** 合併 TCX 與 GPX（至少一個）。TCX 為主，缺座標時以 GPX 補上。 */
-export function mergeActivity(tcx, gpx) {
-  if (!tcx && !gpx) throw new TrackError('請先選擇 TCX 或 GPX 檔。');
-  const warnings = [];
-  const t = tcx && clean(tcx.points);
-  const g = gpx && clean(gpx.points);
-  if (gpx && !g.length) {
-    if (!t || !t.length) throw new TrackError('這個 GPX 沒有時間資料，無法計算配速。請改用活動紀錄匯出的檔案，不要用路線檔。');
-    warnings.push('GPX 沒有時間資料，已略過，只使用 TCX。');
+/** 由檔案內容判斷格式並解析；ZIP 會展開。回傳 [{kind, points, ...}] */
+export async function readActivityFile(bytes, Parser = globalThis.DOMParser) {
+  if (isZip(bytes)) {
+    const inner = await unzip(bytes);
+    if (!inner.length) throw new TrackError('這個 ZIP 裡沒有 FIT、TCX 或 GPX 檔。');
+    return (await Promise.all(inner.map((f) => readActivityFile(f.bytes, Parser)))).flat();
   }
-  if (tcx && !t.length && !(g && g.length)) throw new TrackError('這個 TCX 沒有時間資料，無法計算配速。');
+  if (isFit(bytes)) {
+    const f = parseFit(bytes);
+    if (!f.points.length) throw new TrackError('這個 FIT 檔裡沒有軌跡紀錄，可能是設定檔或訓練計畫，不是活動檔。');
+    return [f];
+  }
+  const text = new TextDecoder().decode(bytes);
+  if (/<TrainingCenterDatabase/i.test(text)) return [parseTcx(text, Parser)];
+  if (/<gpx[\s>]/i.test(text)) return [parseGpx(text, Parser)];
+  throw new TrackError('看不出這是 FIT、TCX 或 GPX 檔。請到 Garmin Connect 的活動頁，從右上角選單匯出。');
+}
 
-  let points = t && t.length ? t : g;
-  if (t && t.length && g && g.length) {
-    const overlap = Math.min(t[t.length - 1].t, g[g.length - 1].t) - Math.max(t[0].t, g[0].t);
-    if (overlap < 0.5 * Math.min(t[t.length - 1].t - t[0].t, g[g.length - 1].t - g[0].t)) {
-      throw new TrackError('兩個檔案的時間對不上，看起來不是同一次活動。請確認後重新選擇。');
-    }
-    if (t.filter(hasPos).length < t.length * 0.5) {
+const RANK = { fit: 0, tcx: 1, gpx: 2 };
+const span = (p) => [p[0].t, p[p.length - 1].t];
+export const sameActivity = (a, b) => {
+  const [a0, a1] = span(a), [b0, b1] = span(b);
+  return Math.min(a1, b1) - Math.max(a0, b0) >= 0.5 * Math.min(a1 - a0, b1 - b0);
+};
+
+/** 合併同一次活動的檔案（1 個以上）。優先順序 FIT > TCX > GPX，主檔缺座標時由其他檔補上。 */
+export function mergeActivity(files) {
+  const list = files.filter(Boolean).map((f) => ({ ...f, points: clean(f.points) })).sort((a, b) => RANK[a.kind] - RANK[b.kind]);
+  if (!list.length) throw new TrackError('請先選擇 FIT、TCX 或 GPX 檔。');
+  const warnings = [], timed = list.filter((f) => f.points.length > 1);
+  if (!timed.length) throw new TrackError('檔案裡沒有時間資料，無法計算配速。請改用活動紀錄匯出的檔案，不要用路線檔。');
+  if (timed.length < list.length) warnings.push('其中一個檔案沒有時間資料，已略過。');
+  const main = timed[0]; let points = main.points;
+  for (const o of timed.slice(1)) if (!sameActivity(points, o.points)) throw new TrackError('這些檔案的時間對不上，看起來不是同一次活動。請移除不要的檔案。');
+  if (points.filter(hasPos).length < points.length * 0.5) {
+    const g = timed.slice(1).find((o) => o.points.filter(hasPos).length > o.points.length * 0.5)?.points.filter(hasPos);
+    if (g) {
       let j = 0;
-      points = t.map((p) => {
+      points = points.map((p) => {
         while (j + 1 < g.length && g[j + 1].t <= p.t) j++;
         const a = g[j], b = g[Math.min(j + 1, g.length - 1)];
         const u = b.t > a.t ? Math.min(1, Math.max(0, (p.t - a.t) / (b.t - a.t))) : 0;
@@ -131,7 +151,8 @@ export function mergeActivity(tcx, gpx) {
   }
   points = fillPositions(points);
   if (points.length < 2) throw new TrackError('檔案裡沒有 GPS 座標（可能是室內跑步），無法產生軌跡影片。');
-  const sport = (tcx?.sport || gpx?.sport || '').toLowerCase();
-  if (sport && !/run|other|walk|hik|trail/.test(sport)) warnings.push('這份紀錄的類型不是跑步，仍會以每公里配速呈現。');
-  return { name: gpx?.name || '', points, warnings };
+  if (main.truncated) warnings.push('這個 FIT 檔不完整，只讀到可用的部分。');
+  const sport = (list.find((f) => f.sport)?.sport || '').toLowerCase();
+  if (sport && !/run|other$|generic|walk|hik|trail/.test(sport)) warnings.push('這份紀錄的類型不是跑步，仍會以每公里配速呈現。');
+  return { name: list.find((f) => f.name)?.name || '', points, warnings };
 }

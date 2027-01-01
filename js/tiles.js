@@ -1,17 +1,12 @@
-// 圖資下載：高程（AWS Terrain Tiles）、衛星影像（EOX 2016）、向量圖（OpenFreeMap）
+// 圖資下載：向量圖（OpenFreeMap：道路、建築、水域、綠地）與高程（AWS Terrain Tiles）
 import { PbfReader, VectorTile } from '../vendor/libs.js';
 
 export const SOURCES = {
   dem: (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`,
-  // s2cloudless_3857 = 2016 版，CC BY 4.0。其他年份多為非商用授權，請勿任意更換。
-  sat: (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/${z}/${y}/${x}.jpg`,
   vectorIndex: 'https://tiles.openfreemap.org/planet',
 };
-export const CREDITS = {
-  sat: 'EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016) CC BY 4.0',
-  osm: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
-  dem: 'Terrain Tiles: Mapzen / AWS Open Data',
-};
+/** 印在影片與圖片上的來源標示（授權要求，請勿移除） */
+export const CREDIT = '© OpenMapTiles © OpenStreetMap · Terrain Tiles';
 
 const cache = new Map();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -40,7 +35,6 @@ async function load(url, decode, signal) {
 
 export const clearTileCache = () => { for (const v of cache.values()) v?.close?.(); cache.clear(); };
 
-const bitmap = async (res) => createImageBitmap(await res.blob());
 const rawBitmap = async (res) => createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
 const vector = async (res) => new VectorTile(new PbfReader(new Uint8Array(await res.arrayBuffer())));
 
@@ -77,12 +71,6 @@ export async function loadDem(area, gridW, opt) {
   const list = tileList(area, z);
   opt.plan?.(list.length);
   return { z, ...(await loadAll(list, (t) => SOURCES.dem(t.z, t.wx, t.y), rawBitmap, opt)) };
-}
-export async function loadSat(area, opt) {
-  const z = pickZoom(area, 90, 14);
-  const list = tileList(area, z);
-  opt.plan?.(list.length);
-  return { z, ...(await loadAll(list, (t) => SOURCES.sat(t.z, t.wx, t.y), bitmap, opt)) };
 }
 export async function loadVector(area, opt) {
   const index = await load(SOURCES.vectorIndex, (r) => r.json(), opt.signal);
