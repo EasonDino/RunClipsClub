@@ -13,6 +13,12 @@ npm run single   # 打包成 dist/runclipsclub.html，雙擊即可試用
 
 不需要編譯步驟。部署到 GitHub Pages：Settings → Pages → Deploy from a branch → `main` / `(root)`。
 
+### 發布與版本號
+
+`npm run release -- "這次改了什麼"` 會跑測試、編版本號、寫入更新時間、提交並推上 `main`。
+
+版本號為 `0.年.月.序號`，例如 `0.27.1.3` 是 2027 年 1 月第 3 次推上，序號每月從 1 開始。時間為推上當下的台北時間。請用這個指令推上，直接 `git push` 不會更新版本號。
+
 ## 規格
 
 | 項目 | 內容 |

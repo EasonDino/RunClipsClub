@@ -7,7 +7,8 @@
     "test": "node --test",
     "sample": "node tools/make-sample.mjs",
     "vendor": "esbuild tools/vendor-entry.js --bundle --minify --format=esm --legal-comments=inline --outfile=vendor/libs.js",
-    "single": "node tools/build-single.mjs"
+    "single": "node tools/build-single.mjs",
+    "release": "node tools/release.mjs"
   },
   "devDependencies": {
     "@mapbox/vector-tile": "3.0.0",

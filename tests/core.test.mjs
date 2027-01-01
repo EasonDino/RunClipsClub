@@ -163,3 +163,14 @@ test('著名地點分類', async () => {
   const { blocks } = await import('data:text/javascript,' + encodeURIComponent(src)), m = [{ x: 0, z: 0, r: 1.5 }], b = (x, z, h) => blocks(m, [0], .52, x, z, h, .25);
   assert.equal(b(1, 0, .5), true, '疊到基地'); assert.equal(b(0, 2.5, 2), true, '擋在前方'); assert.equal(b(0, -2.5, 3), false, '在後方'); assert.equal(b(4, 2.5, 3), false, '在旁邊'); assert.equal(b(0, 8, 1.5), false, '夠遠就不擋');
 });
+
+test('版本號：年.月.當月序號，台北時間', async () => {
+  const { nextVersion, stamp } = await import('../tools/release.mjs');
+  assert.equal(nextVersion('0.27.1.9', new Date('2027-01-31T15:59:00Z')).version, '0.27.1.10');
+  const feb = nextVersion('0.27.1.10', new Date('2027-01-31T16:05:00Z')); // 台北已是 2/1 00:05
+  assert.equal(feb.version, '0.27.2.1'); assert.equal(feb.text, '2027/02/01 00:05');
+  assert.equal(nextVersion('0.27.12.4', new Date('2028-01-05T00:00:00Z')).version, '0.28.1.1');
+  assert.equal(nextVersion('0.27.1.3', new Date('2027-11-05T00:00:00Z')).version, '0.27.11.1');
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(stamp(html, new Date()).html, /<p id="version">版本 0\.\d+\.\d+\.\d+<span>更新 <time/);
+});
