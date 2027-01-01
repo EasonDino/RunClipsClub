@@ -42,6 +42,8 @@
     <section class="fields">
       <label class="field"><span>標題</span><input type="text" id="title" maxlength="30" placeholder="例如：大稻埕晨跑"></label>
       <label class="switch"><span>隱藏起終點<small>起終點 200 公尺內不顯示軌跡，數據不變</small></span><input type="checkbox" id="privacy"></label>
+      <label class="switch"><span>著名地標<small>把路線附近的城、塔、寺等做成立體模型</small></span><input type="checkbox" id="marks" checked></label>
+      <label class="switch"><span>顯示地標名稱</span><input type="checkbox" id="names" checked></label>
       <details><summary>更多設定</summary>
         <label class="field"><span>地形起伏 <output id="exag-v">3.0 倍</output></span><input type="range" id="exag" min="1" max="6" step="0.5" value="3"></label>
         <div class="field"><span>時間計算</span><div class="seg"><label><input type="radio" name="basis" value="moving" checked><span>移動時間<small>扣除停下</small></span></label><label><input type="radio" name="basis" value="elapsed"><span>總時間<small>含停下</small></span></label></div></div>

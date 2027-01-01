@@ -1,12 +1,14 @@
 // 方塊城市 3D 場景：建築、地形、軌跡與鏡頭
 import * as T from '../vendor/libs.js';
 import { buildHeights, makeCanvas } from './terrain.js';
+import { buildLandmark, blocks } from './landmarks.js';
 import { S, makeHouses, makeTrees, groundCanvas, towerH } from './citydata.js';
 
 T.ColorManagement.enabled = false;
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), ease = (t) => 1 - (1 - t) ** 3;
 const rgb = (h) => { const c = new T.Color(h); return [c.r, c.g, c.b]; };
 const G = 150; // 地形格數
+const PITCH = .52; // 鏡頭俯角（弧度）
 
 /** 建築幾何。info = [種子, 面寬, 牆頂相對高度（屋頂面為 -深度）]，base 供「長高」動畫使用 */
 class Mesher {
@@ -23,7 +25,7 @@ class Mesher {
     for (let i = 0; i < n; i++) {
       const a = P[i], b = P[(i + 1) % n], e = Q[i], f = Q[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1e-5) continue;
       const nn = [-(b[1] - a[1]) / L, 0, (b[0] - a[0]) / L];
-      this.quad([a[0], y0, a[1]], [b[0], y0, b[1]], [f[0], y1, f[1]], [e[0], y1, e[1]], nn, [[0, y0 - base], [L, y0 - base], [L, y1 - base], [0, y1 - base]], [seed + i * .013, L, y1 - base], col, base);
+      this.quad([a[0], y0, a[1]], [b[0], y0, b[1]], [f[0], y1, f[1]], [e[0], y1, e[1]], nn, [[0, y0 - base], [L, y0 - base], [L, y1 - base], [0, y1 - base]], [seed + i * .013, this.plain && !this.keepUv ? 0 : L, y1 - base], col, base);
       this.edge([a[0], y0, a[1]], [e[0], y1, e[1]], base); this.edge([e[0], y1, e[1]], [f[0], y1, f[1]], base);
     }
     if (size) { const [w, d] = size; this.quad(...Q.map((q) => [q[0], y1, q[1]]), [0, 1, 0], [[0, 0], [w, 0], [w, d], [0, d]], [seed, w, -d], roof, base); return; }
@@ -45,6 +47,11 @@ export class City {
     this.houses = makeHouses(d); this.trees = makeTrees(d, mobile ? 2200 : 3600);
     this.setupRoute();
     this.azimuth = this.pickAzimuth();
+    if (d.marks.length) { // 地標優先：整段影片裡會擋到地標的樓不蓋（200 公尺以上的超高樓本身就是地標，保留）
+      const A = [-.4, -.27, -.15, -.02, .1].map((a) => this.azimuth + a), lot = (x, z) => this.ground(x, z), low = Math.min(...d.marks.map((l) => lot(l.x, l.z))), free = (x, z, h, w) => !blocks(d.marks, A, PITCH, x, z, h + Math.max(0, lot(x, z) - low), w);
+      this.houses = this.houses.filter((b) => free(b.x, b.z, b.h, Math.max(b.w, b.d) / 2));
+      d.tall = d.tall.filter((b) => b.h > 200 || free(b.cx, b.cz, towerH(b.h), .3));
+    }
   }
 
   ground(x, z) {
@@ -104,6 +111,9 @@ export class City {
       else { m.box(b.x, b.z, w, dp, y0, y0 + h, b.s, col, roof, y0); if (!t.mode && b.s > .45) m.box(b.x + w * .2 * (b.s > .7 ? 1 : -1), b.z, w * .3, dp * .38, y0 + h, y0 + h + .1, b.s, col, roof, y0); }
     }
     this.towers(m, pick);
+    m.plain = true; m.keepUv = t.mode === 2; // 地標牆面不套用窗格
+    for (const l of d.marks) buildLandmark(m, l, { ...t.mark, rgb }, this.ground(l.x, l.z) + .02, this.azimuth - .35);
+    m.plain = false;
     for (const q of d.roads.filter((a) => a.via).slice(0, 400)) this.viaduct(m, q);
 
     const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .85, metalness: 0 });
@@ -193,12 +203,14 @@ export class City {
       this.r.shadowMap.autoUpdate = false; this.r.shadowMap.needsUpdate = true; this.lastG = g0;
     }
     for (const q of this.runs) { const n = Math.floor(clamp((km - q.a) / (q.b - q.a)) * q.n); for (const m of q.tubes) { m.geometry.setDrawRange(0, n * 42); m.visible = n > 0; } }
-    const az = this.azimuth - .40 + .5 * o - .35 * (1 - grown), D = this.view.D * (1 + .12 * (1 - grown)), P = .52, cy = Math.min(1.2, this.relief * .3), cam = this.cam;
+    const az = this.azimuth - .40 + .5 * o - .35 * (1 - grown), D = this.view.D * (1 + .12 * (1 - grown)), P = PITCH, cy = Math.min(1.2, this.relief * .3), cam = this.cam;
     cam.position.set(-Math.sin(az) * Math.cos(P) * D, cy + Math.sin(P) * D, Math.cos(az) * Math.cos(P) * D); cam.lookAt(0, cy, 0); cam.updateMatrixWorld();
     this.r.render(this.sc, cam);
     const p = this.point(km); if (!p) return null; p.project(cam);
     return [(p.x * .5 + .5) * this.view.w, (.5 - p.y * .5) * this.view.h];
   }
+  /** 地標頂端在畫面上的位置，標名稱用 */
+  markPoints() { return this.d.marks.map((l) => { const p = new T.Vector3(l.x, this.ground(l.x, l.z) + ({ tower: 6.9, wheel: 4.6, pagoda: 5.5, church: 5.2, castle: 5, stadium: 2.3, dome: 2 }[l.type] || 3.6), l.z).project(this.cam); return { ...l, at: [(p.x * .5 + .5) * this.view.w, (.5 - p.y * .5) * this.view.h], depth: p.z }; }); }
   get canvas() { return this.r.domElement; }
   dispose() { this.sc?.traverse((o) => { o.geometry?.dispose(); for (const m of [o.material, o.customDepthMaterial]) { m?.map?.dispose(); m?.dispose(); } }); this.r?.dispose(); this.r?.forceContextLoss?.(); }
 }

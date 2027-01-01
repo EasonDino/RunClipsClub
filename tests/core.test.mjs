@@ -151,3 +151,15 @@ test('影片最長 15 秒，長里程加速播放', () => {
   near(videoSeconds(5000), 7, 1e-9); near(videoSeconds(13000), 15, 1e-9); assert.equal(videoSeconds(42195), 15);
   for (const m of [3400, 13000, 42195]) { const D = videoSeconds(m); assert.equal(kmAt(0.5, m), 0); near(kmAt(D - 1, m), m / 1000, 1e-9); near(kmAt(D, m), m / 1000, 1e-9); near(kmAt(1 + (D - 2) / 2, m), m / 2000, 1e-9); }
 });
+
+test('著名地點分類', async () => {
+  const src = readFileSync(new URL('../js/landmarks.js', import.meta.url), 'utf8').replace(/^import .*$/m, ''); // 不載入瀏覽器相依
+  const { classify } = await import('data:text/javascript,' + encodeURIComponent(src));
+  const c = (name, cls = 'attraction') => classify({ name, class: cls });
+  for (const [want, ...names] of [['castle', '大阪城', '姫路城', 'Himeji Castle'], ['pagoda', '慈恩塔', '八卦山寶塔', '五重塔'], ['tower', '東京タワー', 'Tokyo Tower', '北港觀光鐵塔'], ['temple', '龍山寺', '行天宮', '孔廟', '清水寺'], ['shrine', '明治神宮', '伏見稲荷大社'], ['gate', '承恩門', '北門', '景福門'], ['memorial', '國父紀念館', '中正紀念堂'], ['church', '聖家堂教堂', 'Cologne Cathedral'], ['dome', '臺北大巨蛋'], ['wheel', '美麗華摩天輪'], ['palace', '國立故宮博物院', '總統府']]) for (const n of names) assert.equal(c(n), want, n);
+  for (const n of ['高壓電塔', '便利商店', '大安森林公園', '京城銀行', '土城']) assert.equal(c(n, 'shop'), null, n);
+  assert.equal(c('長庚醫院', 'hospital'), null);
+  assert.equal(classify({ name: 'Foo', class: 'castle' }), 'castle');
+  const { blocks } = await import('data:text/javascript,' + encodeURIComponent(src)), m = [{ x: 0, z: 0, r: 1.5 }], b = (x, z, h) => blocks(m, [0], .52, x, z, h, .25);
+  assert.equal(b(1, 0, .5), true, '疊到基地'); assert.equal(b(0, 2.5, 2), true, '擋在前方'); assert.equal(b(0, -2.5, 3), false, '在後方'); assert.equal(b(4, 2.5, 3), false, '在旁邊'); assert.equal(b(0, 8, 1.5), false, '夠遠就不擋');
+});

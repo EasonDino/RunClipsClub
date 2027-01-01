@@ -78,6 +78,15 @@ function marker(g, t, [x, y], sec) {
   g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.lineWidth = 5; g.strokeStyle = t.track; g.stroke(); g.restore();
 }
 
+/** 地標名牌：城市長好後淡入，互相重疊時保留較有名的 */
+function tags(g, hud, pts, L, sec) {
+  const u = L.u, W = L.w / u;
+  const a = clamp((sec - .9) * 3); if (!a) return; const t = hud.t, used = []; g.save(); g.globalAlpha = a;
+  for (const p of pts) { const x = p.at[0] / u, y = p.at[1] / u; if (x < 0 || x > W) continue; const s = p.name.length > 12 ? p.name.slice(0, 11) + '…' : p.name; g.font = `700 24px ${ZH_FALLBACK}`; const w = g.measureText(s).width + 26, bx = clamp(x - w / 2, 12, W - w - 12), b = [bx, y - 46, w, 38]; if (used.some((q) => b[0] < q[0] + q[2] + 6 && b[0] + w + 6 > q[0] && b[1] < q[1] + 44 && b[1] + 44 > q[1])) continue; used.push(b);
+    g.fillStyle = t.ink; g.beginPath(); g.roundRect(...b, 19); g.fill(); g.beginPath(); g.moveTo(x - 7, y - 9); g.lineTo(x + 7, y - 9); g.lineTo(x, y + 1); g.fill(); g.fillStyle = t.bg[0]; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(s, bx + w / 2, y - 18); }
+  g.restore();
+}
+
 /** 畫一格影片：背景 → 大數字 → 城市 → 跑者 → 面板 */
 export function drawFrame(g, L, city, hud, km, sec, o) {
   const t = hud.t, p = city.render(km, sec, o);
@@ -85,6 +94,7 @@ export function drawFrame(g, L, city, hud, km, sec, o) {
   const scaled = (fn) => { g.save(); g.scale(L.u, L.u); fn(); g.restore(); };
   if (L.withPanel) scaled(() => hud.head(g, km, L.head));
   g.drawImage(city.canvas, 0, 0);
+  if (L.names !== false && city.d.marks.length) scaled(() => tags(g, hud, city.markPoints(), L, sec));
   if (p && sec > 1) scaled(() => marker(g, t, [p[0] / L.u, p[1] / L.u], sec));
   if (t.grain) grain(g, L.w, L.h);
   scaled(() => { const [cx, y, k] = L.panel; if (L.withPanel) { g.translate(cx, y); g.scale(k, k); g.translate(-540, -1440); hud.panel(g, km); } else hud.ctx(g, km).credits(L.w / L.u - 40, L.h / L.u - 36, t.sub); });

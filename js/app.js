@@ -126,7 +126,7 @@ async function generate() {
     if (dem.failed === dem.tiles.length) notes.push('地形資料下載失敗，這次以平地呈現。');
 
     progress('蓋城市', 0.16); await pause(40);
-    const data = cityData({ area, vec, route }); await pause();
+    const data = cityData({ area, vec, route, landmarks: $('#marks').checked }); await pause();
     city = new City({ model: MODELS[state.model], city: data, route, area, dem, vec, exaggeration: +$('#exag').value, mobile }); await pause();
     city.build();
     if (data.sparse && city.houses.length > 50) notes.push('這一帶的公開地圖很少標示建築，樓房是依市區範圍估計的。');
@@ -135,7 +135,7 @@ async function generate() {
     const g = canvas.getContext('2d', { alpha: false }), secs = videoSeconds(st.total), total = st.total / 1000;
     const hud = new Hud({ ...args, title: title || date, quadrant: city.quadrant });
     for (const [j, [key, withPanel, label]] of [['pace', true, '軌跡＋配速影片'], ['track', false, '純軌跡影片']].entries()) {
-      const L = layout(size.w, size.h, withPanel); city.setView(L);
+      const L = { ...layout(size.w, size.h, withPanel), names: $('#names').checked }; city.setView(L);
       const paint = (t, last) => drawFrame(g, L, city, hud, last ? total : kmAt(t, st.total), last ? secs : t, (last ? secs : t) / secs);
       if (withPanel) { paint(secs, true); keep('cover', await toPng(canvas), `${base}-cover.png`); show(); }
       keep(key, await encode({ canvas, seconds: secs, signal, paint, onProgress: (p) => progress(`輸出${label}（${j + 1}/2）`, 0.2 + 0.4 * (j + p)) }), `${base}-${key}-${tall ? '9x16' : '16x9'}.mp4`);
