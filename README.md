@@ -24,7 +24,8 @@ npm run single   # 打包成 dist/runclipsclub.html，雙擊即可試用
 | 項目 | 內容 |
 |---|---|
 | 輸入 | FIT、TCX、GPX，或 Garmin「匯出原始檔」的 ZIP。同一次活動可放多個檔，優先順序 FIT > TCX > GPX |
-| 影片長度 | 進場 1 秒 + 每公里 1 秒 + 退場 1 秒，最長 15 秒。超過 13 公里時軌跡加速播放 |
+| 運鏡 | 全景旋轉到北朝上 → 放大到起點 → 跟拍到終點 → 拉遠回全景（`js/camera.js`） |
+| 影片長度 | 運鏡 6 秒 + 每公里 1 秒（至少 3 秒），最長 15 秒。超過 9 公里時軌跡加速播放 |
 | 輸出 | 軌跡＋配速影片、純軌跡影片、封面圖、配速圖、去背配速圖 |
 | 比例 | 9:16（IG、Shorts）、16:9（YouTube）；30 fps、H.264 |
 | 城市模型 | 13 種，可搭配 10 種低彩度色系 |
@@ -57,7 +58,8 @@ npm run single   # 打包成 dist/runclipsclub.html，雙擊即可試用
 |---|---|
 | `js/fit.js` | FIT 與 ZIP 解析 |
 | `js/parse.js` | TCX / GPX 解析、格式判斷、多檔合併 |
-| `js/stats.js` | 距離、移動時間、每公里分段、影片長度 |
+| `js/stats.js` | 距離、移動時間、每公里分段 |
+| `js/camera.js` | 運鏡與影片長度 |
 | `js/route.js` | 投影、隱私遮蔽、重新取樣 |
 | `js/tiles.js` | 圖資來源與下載 |
 | `js/terrain.js` | 高程格網 |

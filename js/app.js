@@ -1,5 +1,6 @@
 import { readActivityFile, mergeActivity, sameActivity, TrackError } from './parse.js';
-import { analyze, fmtKm, fmtPace, fmtTime, videoSeconds, kmAt, MAX_SECONDS } from './stats.js';
+import { analyze, fmtKm, fmtPace, fmtTime } from './stats.js';
+import { videoSeconds, followSeconds, shotAt, MAX_SECONDS } from './camera.js';
 import { buildRoute } from './route.js';
 import { MODELS, PALETTES, theme, FONTS, loadFonts } from './themes.js';
 import { THUMBS } from './model-thumbs.js';
@@ -59,7 +60,7 @@ function refresh() {
     if (act.name && !$('#title').value) $('#title').value = act.name;
     $('#s-km').textContent = fmtKm(st.total); $('#s-time').textContent = fmtTime(st.time); $('#s-pace').textContent = fmtPace(st.avgPace);
     $('#s-tl').textContent = radio('basis') === 'elapsed' ? '總時間' : '移動時間';
-    const sec = videoSeconds(st.total); $('#s-len').textContent = `影片長度 ${sec.toFixed(1)} 秒${sec >= MAX_SECONDS ? `，軌跡以每秒 ${(st.total / 1000 / (sec - 2)).toFixed(1)} 公里加速播放` : ''}`;
+    const sec = videoSeconds(st.total); $('#s-len').textContent = `影片長度 ${sec.toFixed(1)} 秒${sec >= MAX_SECONDS ? `，軌跡以每秒 ${(st.total / 1000 / followSeconds(st.total)).toFixed(1)} 公里加速播放` : ''}`;
     $('#summary').hidden = false; $('#go').disabled = !!state.busy;
     if (act.warnings.length) say(act.warnings.join(' '), 'warn');
   } catch (e) {
@@ -136,11 +137,11 @@ async function generate() {
     if (data.sparse && city.houses.length > 50) notes.push('這一帶的公開地圖很少標示建築，樓房是依市區範圍估計的。');
 
     const canvas = document.createElement('canvas'); canvas.width = size.w; canvas.height = size.h;
-    const g = canvas.getContext('2d', { alpha: false }), secs = videoSeconds(st.total), total = st.total / 1000;
-    const hud = new Hud({ ...args, title: title || date, quadrant: city.quadrant });
+    const g = canvas.getContext('2d', { alpha: false }), secs = videoSeconds(st.total);
+    const hud = new Hud({ ...args, title: title || date });
     for (const [j, [key, withPanel, label]] of [['pace', true, '軌跡＋配速影片'], ['track', false, '純軌跡影片']].entries()) {
       const L = { ...layout(size.w, size.h, withPanel), names: $('#names').checked }; city.setView(L);
-      const paint = (t, last) => drawFrame(g, L, city, hud, last ? total : kmAt(t, st.total), last ? secs : t, (last ? secs : t) / secs);
+      const paint = (t, last) => drawFrame(g, L, city, hud, shotAt(last ? secs : t, st.total));
       if (withPanel) { paint(secs, true); keep('cover', await toPng(canvas), `${base}-cover.png`); show(); }
       keep(key, await encode({ canvas, seconds: secs, signal, paint, onProgress: (p) => progress(`輸出${label}（${j + 1}/2）`, 0.2 + 0.4 * (j + p)) }), `${base}-${key}-${tall ? '9x16' : '16x9'}.mp4`);
       show();

@@ -47,10 +47,10 @@ export class City {
 
     this.houses = makeHouses(d, t.lot); this.trees = makeTrees(d, mobile ? 2200 : 3600);
     this.setupRoute();
-    this.azimuth = this.pickAzimuth();
+    this.azimuth = 0; // 北朝上
     this.houses = regrid(this.houses, t.form, d);
     if (d.marks.length) { // 地標優先：整段影片裡會擋到地標的樓不蓋（200 公尺以上的超高樓本身就是地標，保留）
-      const A = [-.4, -.27, -.15, -.02, .1].map((a) => this.azimuth + a), lot = (x, z) => this.ground(x, z), low = Math.min(...d.marks.map((l) => lot(l.x, l.z))), free = (x, z, h, w) => !blocks(d.marks, A, PITCH, x, z, h + Math.max(0, lot(x, z) - low), w);
+      const A = [-.2, -.1, 0, .1, .2].map((a) => this.azimuth + a), lot = (x, z) => this.ground(x, z), low = Math.min(...d.marks.map((l) => lot(l.x, l.z))), free = (x, z, h, w) => !blocks(d.marks, A, PITCH, x, z, h + Math.max(0, lot(x, z) - low), w);
       this.houses = this.houses.filter((b) => free(b.x, b.z, b.h, Math.max(b.w, b.d) / 2));
       d.tall = d.tall.filter((b) => b.h > 200 || free(b.cx, b.cz, towerH(b.h), .3));
     }
@@ -84,19 +84,6 @@ export class City {
   /** 第 km 公里的 3D 位置；隱藏區段回傳 null */
   point(km) { const r = this.runs.find((q) => km >= q.a - 1e-9 && km <= q.b + 1e-9); return r ? r.curve.getPointAt(clamp((km - r.a) / (r.b - r.a))) : null; }
 
-  /** 選觀看方位：路線橫向展開、最高的樓在後方，其餘條件相同時以北方朝上 */
-  pickAzimuth() {
-    let best = null;
-    for (let q = 0; q < 4; q++) {
-      const a = q * Math.PI / 2, f = ([x, z]) => -Math.sin(a) * x + Math.cos(a) * z, r = ([x, z]) => Math.cos(a) * x + Math.sin(a) * z; // f 越大越靠近鏡頭
-      const F = this.d.rp.map(f), R = this.d.rp.map(r), deep = Math.max(...F) - Math.min(...F), wide = Math.max(...R) - Math.min(...R);
-      let s = deep / Math.max(wide, 1) * .5 + (q ? .12 : 0);
-      const top = this.d.tall[0]; if (top) s += f([top.cx, top.cz]) / S * (top.h > 150 ? 1.6 : .5);
-      if (!best || s < best.s) best = { s, a, q };
-    }
-    this.quadrant = best.q; return best.a;
-  }
-
   build() {
     const { t, d } = this;
     const r = this.r = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -108,7 +95,7 @@ export class City {
     const m = new Mesher(), pick = (s) => t.b[Math.floor(s * 997) % t.b.length], tile = (s) => rgb(t.roofs ? t.roofs[Math.floor(s * 613) % t.roofs.length] : t.roof || pick(s));
     const marks = () => { m.plain = true; m.keepUv = t.mode === 2; for (const l of d.marks) buildLandmark(m, l, { ...t.mark, rgb }, this.ground(l.x, l.z) + .02, this.azimuth - .35); m.plain = false; }; // 地標牆面不套用窗格
     if (t.form) { // 半透明材質需要由遠到近排序，地標先畫
-      marks(); const far = this.azimuth - .15, depth = (x, z) => -Math.sin(far) * x + Math.cos(far) * z;
+      marks(); const far = this.azimuth, depth = (x, z) => -Math.sin(far) * x + Math.cos(far) * z;
       const jobs = this.houses.map((b) => [depth(b.x, b.z), () => this.house(m, b, pick, tile)]); this.towers(m, pick, (o) => jobs.push([depth(o.x, o.z), () => buildTower(m, t.form, { ...o, tile: tile(o.s) })]));
       jobs.sort((a, b) => a[0] - b[0]).forEach((j) => j[1]());
     } else {
@@ -212,20 +199,30 @@ export class City {
   /** view: { w, h, D 鏡頭距離, ox, oy 城市中心在畫面上的比例位置 } */
   setView(v) { this.view = v; this.r.setSize(v.w, v.h, false); this.cam.aspect = v.w / v.h; this.cam.setViewOffset(v.w, v.h, v.w * (.5 - v.ox), v.h * (.5 - v.oy), v.w, v.h); this.cam.updateProjectionMatrix(); this.lastG = -1; }
 
-  /** 渲染到自己的畫布；o = 影片進度 0–1，回傳跑者在畫面上的像素位置（隱藏時為 null） */
-  render(km, sec, o) {
-    const g0 = clamp(sec), grown = ease(g0);
+  /** 跟拍時鏡頭對準的位置：跑者前後半秒的平均，轉彎才不會晃 */
+  focus(shot) {
+    const lo = this.runs[0].a, hi = this.runs.at(-1).b, p = new T.Vector3(); let w = 0;
+    for (let i = -8; i <= 8; i++) { const km = clamp(shot.kmOf(shot.sec + i * .065), lo, hi), q = this.point(km) || this.point(this.runs.reduce((b, r) => { const v = clamp(km, r.a, r.b); return Math.abs(v - km) < Math.abs(b - km) ? v : b; }, lo)), k = Math.exp(-i * i / 24); p.addScaledVector(q, k); w += k; }
+    return p.divideScalar(w);
+  }
+
+  /** 渲染到自己的畫布；shot 見 camera.js。回傳跑者在畫面上的像素位置（隱藏時為 null） */
+  render(shot) {
+    const { km, grow: g0, zoom, az } = shot, grown = ease(g0), v = this.view, cam = this.cam;
     if (g0 !== this.lastG) {
       this.u.uGrow.value = g0; if (this.treeMesh) { const k = ease(clamp(g0 * 1.4 - .4)); this.treeMesh.visible = k > 0; this.treeMesh.position.y = (k - 1) * .6; }
       if (this.edges) { this.edges.visible = g0 > .6; this.edges.material.opacity = this.t.edge[1] * clamp(g0 * 2.5 - 1.5); }
       this.r.shadowMap.autoUpdate = false; this.r.shadowMap.needsUpdate = true; this.lastG = g0;
     }
     for (const q of this.runs) { const n = Math.floor(clamp((km - q.a) / (q.b - q.a)) * q.n); for (const m of q.tubes) { m.geometry.setDrawRange(0, n * 42); m.visible = n > 0; } }
-    const az = this.azimuth - .40 + .5 * o - .35 * (1 - grown), D = this.view.D * (1 + .12 * (1 - grown)), P = PITCH, cy = Math.min(1.2, this.relief * .3), cam = this.cam;
-    cam.position.set(-Math.sin(az) * Math.cos(P) * D, cy + Math.sin(P) * D, Math.cos(az) * Math.cos(P) * D); cam.lookAt(0, cy, 0); cam.updateMatrixWorld();
+    // 距離等比縮放，視線中心同步移動，起點會直直放大、不會繞路
+    const far = v.D * (1 + .12 * (1 - grown) + .2 * Math.abs(Math.sin(az))), D = far * v.near ** zoom, w = (1 - v.near ** zoom) / (1 - v.near), P = PITCH + .1 * zoom;
+    const c = new T.Vector3(0, Math.min(1.2, this.relief * .3), 0); if (zoom > 0) c.lerp(this.focus(shot), w);
+    const mix = (a, b) => a + (b - a) * zoom; cam.setViewOffset(v.w, v.h, v.w * (.5 - mix(v.ox, v.nx)), v.h * (.5 - mix(v.oy, v.ny)), v.w, v.h);
+    cam.position.set(c.x - Math.sin(az) * Math.cos(P) * D, c.y + Math.sin(P) * D, c.z + Math.cos(az) * Math.cos(P) * D); cam.lookAt(c); cam.updateMatrixWorld();
     this.r.render(this.sc, cam);
     const p = this.point(km); if (!p) return null; p.project(cam);
-    return [(p.x * .5 + .5) * this.view.w, (.5 - p.y * .5) * this.view.h];
+    return [(p.x * .5 + .5) * v.w, (.5 - p.y * .5) * v.h];
   }
   /** 地標頂端在畫面上的位置，標名稱用 */
   markPoints() { return this.d.marks.map((l) => { const p = new T.Vector3(l.x, this.ground(l.x, l.z) + ({ tower: 6.9, wheel: 4.6, pagoda: 5.5, church: 5.2, castle: 5, stadium: 2.3, dome: 2 }[l.type] || 3.6), l.z).project(this.cam); return { ...l, at: [(p.x * .5 + .5) * this.view.w, (.5 - p.y * .5) * this.view.h], depth: p.z }; }); }

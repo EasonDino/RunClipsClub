@@ -9,12 +9,12 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), ease = (t) => 1 
 
 /** 一趟跑步要顯示的資料。look = { model, font, panel, wide } */
 export class Hud {
-  constructor({ look, stats, route, title, basis, quadrant = 0, cut = false }) {
+  constructor({ look, stats, route, title, basis, cut = false }) {
     Object.assign(this, { look, stats, route, title, basis, cut, t: look.model });
     const sp = stats.splits, full = sp.filter((s) => s.full), worst = Math.max(...(full.length ? full : sp).map((s) => s.pace)), lo = stats.bestPace / worst;
     // 放大差異：最慢的完整公里 = 35%，最快 = 100%
     this.len = sp.map((s) => (look.wide && lo < .999 ? clamp(.35 + .65 * (s.ratio - lo) / (1 - lo), .12, 1) : s.ratio));
-    const q = quadrant, turn = (x, y) => [[x, y], [y, -x], [-x, -y], [-y, x]][q]; // 小地圖與鏡頭同方向
+    const turn = (x, y) => [x, y]; // 小地圖北朝上，與鏡頭同方向
     const e = Math.max(1, Math.floor(route.n / 700)); this.rp = [];
     for (let i = 0; i < route.n; i += e) this.rp.push({ p: turn(route.mx[i], route.my[i]), hide: route.hidden[i], km: i / (route.n - 1) * stats.total / 1000 });
     const l = route.n - 1; this.rp.push({ p: turn(route.mx[l], route.my[l]), hide: route.hidden[l], km: stats.total / 1000 });
@@ -63,7 +63,9 @@ export function backdrop(g, t, w, h) { const b = g.createLinearGradient(0, 0, 0,
 /** 畫面配置。單位：直式寬 1080、橫式高 1080 */
 export function layout(w, h, withPanel) {
   const tall = h > w, u = Math.min(w, h) / 1080;
-  const o = tall ? (withPanel ? { D: 119, ox: .5, oy: .452 } : { D: 108, ox: .5, oy: .5 }) : (withPanel ? { D: 86, ox: .745, oy: .56 } : { D: 66, ox: .5, oy: .54 });
+  const o = tall ? (withPanel ? { D: 146, ox: .5, oy: .468, near: .33, nx: .5, ny: .5, compass: [992, 1236] } : { D: 140, ox: .5, oy: .5, near: .34, nx: .5, ny: .5, compass: [984, 110] }) : (withPanel ? { D: 99, ox: .742, oy: .55, near: .385, nx: .745, ny: .52, compass: [1838, 92] } : { D: 74, ox: .5, oy: .54, near: .42, nx: .5, ny: .52, compass: [1838, 92] });
+  // 跟拍時城市會鋪滿畫面，文字區用漸層留白。[方向, 透明, 不透明]
+  if (withPanel) o.fades = tall ? [['y', 560, 740], ['y', 1318, 1210]] : [['x', 900, 1090]];
   return { w, h, u, tall, withPanel, ...o, head: tall ? [84, 236, 912, 372] : [72, 112, 860, 330], panel: tall ? [540, 1330, .96] : [464, 640, .86] };
 }
 
@@ -79,25 +81,42 @@ function marker(g, t, [x, y], sec) {
 }
 
 /** 地標名牌：城市長好後淡入，互相重疊時保留較有名的 */
-function tags(g, hud, pts, L, sec) {
+const fadeAt = (L, x, y, zoom) => (L.fades || []).reduce((a, [d, p, q]) => a * (1 - zoom * (1 - clamp(((d === 'x' ? x : y) - p) / (q - p)))), 1);
+function tags(g, hud, pts, L, sec, zoom) {
   const u = L.u, W = L.w / u;
   const a = clamp((sec - .9) * 3); if (!a) return; const t = hud.t, used = []; g.save(); g.globalAlpha = a;
   for (const p of pts) { const x = p.at[0] / u, y = p.at[1] / u; if (x < 0 || x > W) continue; const s = p.name.length > 12 ? p.name.slice(0, 11) + '…' : p.name; g.font = `700 24px ${ZH_FALLBACK}`; const w = g.measureText(s).width + 26, bx = clamp(x - w / 2, 12, W - w - 12), b = [bx, y - 46, w, 38]; if (used.some((q) => b[0] < q[0] + q[2] + 6 && b[0] + w + 6 > q[0] && b[1] < q[1] + 44 && b[1] + 44 > q[1])) continue; used.push(b);
-    g.fillStyle = t.ink; g.beginPath(); g.roundRect(...b, 19); g.fill(); g.beginPath(); g.moveTo(x - 7, y - 9); g.lineTo(x + 7, y - 9); g.lineTo(x, y + 1); g.fill(); g.fillStyle = t.bg[0]; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(s, bx + w / 2, y - 18); }
+    g.globalAlpha = a * fadeAt(L, x, y - 27, zoom); g.fillStyle = t.ink; g.beginPath(); g.roundRect(...b, 19); g.fill(); g.beginPath(); g.moveTo(x - 7, y - 9); g.lineTo(x + 7, y - 9); g.lineTo(x, y + 1); g.fill(); g.fillStyle = t.bg[0]; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(s, bx + w / 2, y - 18); }
   g.restore();
 }
 
-/** 畫一格影片：背景 → 大數字 → 城市 → 跑者 → 面板 */
-export function drawFrame(g, L, city, hud, km, sec, o) {
-  const t = hud.t, p = city.render(km, sec, o);
+/** 指北針 */
+function compass(g, t, [x, y], az) {
+  g.save(); g.translate(x, y); g.fillStyle = t.ink; g.globalAlpha = .88; g.beginPath(); g.arc(0, 0, 36, 0, 7); g.fill(); g.globalAlpha = 1; g.rotate(-az);
+  g.fillStyle = t.track; g.beginPath(); g.moveTo(0, -29); g.lineTo(9, -7); g.lineTo(-9, -7); g.fill(); g.fillStyle = t.bg[0]; g.font = '700 27px Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText('N', 0, 18); g.restore();
+}
+/** 跟拍時把蓋到文字區的城市淡掉 */
+let veil = null;
+function faded(L, src, zoom) {
+  if (!L.fades || zoom < .001) return src;
+  if (!veil || veil.width !== L.w || veil.height !== L.h) veil = makeCanvas(L.w, L.h);
+  zoom = clamp(zoom * 3); const q = veil.getContext('2d'); q.globalCompositeOperation = 'copy'; q.drawImage(src, 0, 0); q.globalCompositeOperation = 'destination-in';
+  for (const [d, a, b] of L.fades) { const s = d === 'x' ? q.createLinearGradient(a * L.u, 0, b * L.u, 0) : q.createLinearGradient(0, a * L.u, 0, b * L.u); s.addColorStop(0, `rgba(0,0,0,${1 - zoom})`); s.addColorStop(1, '#000'); q.fillStyle = s; q.fillRect(0, 0, L.w, L.h); }
+  return veil;
+}
+
+/** 畫一格影片：背景 → 大數字 → 城市 → 跑者 → 面板。shot 見 camera.js */
+export function drawFrame(g, L, city, hud, shot) {
+  const t = hud.t, { km, sec, zoom } = shot, p = city.render(shot);
   g.setTransform(1, 0, 0, 1, 0, 0); backdrop(g, t, L.w, L.h);
   const scaled = (fn) => { g.save(); g.scale(L.u, L.u); fn(); g.restore(); };
   if (L.withPanel) scaled(() => hud.head(g, km, L.head));
-  g.drawImage(city.canvas, 0, 0);
-  if (L.names !== false && city.d.marks.length) scaled(() => tags(g, hud, city.markPoints(), L, sec));
-  if (p && sec > 1) scaled(() => marker(g, t, [p[0] / L.u, p[1] / L.u], sec));
+  g.drawImage(faded(L, city.canvas, zoom), 0, 0);
+  if (L.names !== false && city.d.marks.length) scaled(() => tags(g, hud, city.markPoints(), L, sec, zoom));
+  if (p && sec > 2) scaled(() => { g.globalAlpha = clamp((sec - 2) * 4); marker(g, t, [p[0] / L.u, p[1] / L.u], sec); });
   if (t.grain) grain(g, L.w, L.h);
-  scaled(() => { const [cx, y, k] = L.panel; if (L.withPanel) { g.translate(cx, y); g.scale(k, k); g.translate(-540, -1440); hud.panel(g, km); } else hud.ctx(g, km).credits(L.w / L.u - 40, L.h / L.u - 36, t.sub); });
+  scaled(() => compass(g, t, L.compass, shot.az));
+  scaled(() => { const [cx, y, k] = L.panel; if (L.withPanel) { g.translate(cx, y); g.scale(k, k); g.translate(-540, -1440); hud.panel(g, km); } else { const x = L.w / L.u - 40, y = L.h / L.u - 36; g.font = '400 20px Arial,sans-serif'; const w = g.measureText(CREDIT).width; g.globalAlpha = .8; g.fillStyle = t.bg[1]; g.beginPath(); g.roundRect(x - w - 14, y - 24, w + 28, 34, 17); g.fill(); g.globalAlpha = 1; hud.ctx(g, km).credits(x, y, t.ink); } });
 }
 
 /** 靜態配速圖（不含城市），直式 4:5。cut = 去背，裁到內容高度 */

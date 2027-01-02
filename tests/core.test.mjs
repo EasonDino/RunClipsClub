@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DOMParser } from '@xmldom/xmldom';
 import { parseTcx, parseGpx, mergeActivity, TrackError } from '../js/parse.js';
-import { analyze, fmtPace, fmtTime, fmtKm, videoSeconds, kmAt, haversine } from '../js/stats.js';
+import { analyze, fmtPace, fmtTime, fmtKm, haversine } from '../js/stats.js';
+import { videoSeconds, shotAt } from '../js/camera.js';
 import { isFit, parseFit } from '../js/fit.js';
 import { readActivityFile } from '../js/parse.js';
 import { deflateRawSync } from 'node:zlib';
@@ -33,7 +34,7 @@ test('每公里分段、最快配速與長條比例', () => {
   assert.deepEqual(s.splits.map((x) => x.best), [true, false, false, false]);
   assert.equal(s.splits[0].ratio, 1);
   near(s.splits[1].ratio, 300 / 360, 0.003);
-  near(videoSeconds(s.total), 5.2, 1e-6);
+  near(videoSeconds(s.total), 9.2, 1e-6);
 });
 
 test('尾段再快也不算最快公里，且長條不超過滿格', () => {
@@ -148,8 +149,14 @@ test('Garmin 匯出原始檔的 ZIP 可直接讀取', async () => {
 });
 
 test('影片最長 15 秒，長里程加速播放', () => {
-  near(videoSeconds(5000), 7, 1e-9); near(videoSeconds(13000), 15, 1e-9); assert.equal(videoSeconds(42195), 15);
-  for (const m of [3400, 13000, 42195]) { const D = videoSeconds(m); assert.equal(kmAt(0.5, m), 0); near(kmAt(D - 1, m), m / 1000, 1e-9); near(kmAt(D, m), m / 1000, 1e-9); near(kmAt(1 + (D - 2) / 2, m), m / 2000, 1e-9); }
+  near(videoSeconds(5000), 11, 1e-9); near(videoSeconds(1000), 9, 1e-9); near(videoSeconds(9000), 15, 1e-9); assert.equal(videoSeconds(42195), 15);
+  for (const m of [800, 3400, 13000, 42195]) {
+    const D = videoSeconds(m), at = (t) => shotAt(t, m);
+    assert.equal(at(0).zoom, 0); assert.ok(Math.abs(at(0).az) > 1, '開場偏離正北'); near(at(2.3).az, 0, 1e-9); assert.equal(at(2.3).zoom, 0); // 先轉到北朝上才放大
+    near(at(3.5).zoom, 1, 1e-9); assert.equal(at(3.5).km, 0); near(at(D - 2.5).km, m / 1000, 1e-9); near(at(D - 2.5).zoom, 1, 1e-9); // 起點到終點全程跟拍
+    near(at(D - 1).zoom, 0, 1e-9); near(at(D).az, 0, 1e-9); near(at(D).km, m / 1000, 1e-9); // 結尾停在全景
+    for (let t = 0, p = at(0); t <= D; t += 1 / 30) { const q = at(t); assert.ok(Math.abs(q.zoom - p.zoom) < .07 && Math.abs(q.az - p.az) < .04 && q.km >= p.km - 1e-9, `第 ${t.toFixed(2)} 秒跳動`); p = q; }
+  }
 });
 
 test('著名地點分類', async () => {
