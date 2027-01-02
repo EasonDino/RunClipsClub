@@ -185,16 +185,28 @@ test('版本號：年.月.當月序號，台北時間', async () => {
 test('每種模型都能套用每種色系', async () => {
   globalThis.document ??= { fonts: { load: async () => {} } };
   const { MODELS, PALETTES, theme } = await import('../js/themes.js'), hex = /^#[0-9a-f]{6}$/;
-  assert.equal(Object.keys(MODELS).length, 13); assert.equal(Object.keys(PALETTES).length, 10);
+  assert.equal(Object.keys(MODELS).length, 18); assert.equal(Object.keys(PALETTES).length, 10);
   for (const m in MODELS) for (const p of ['', ...Object.keys(PALETTES)]) { const t = theme(m, p), at = `${m}/${p}`;
     assert.equal(t.id, m);
     for (const k of ['num', 'ink', 'sub', 'ground', 'road', 'lane', 'park', 'field', 'water', 'plaza', 'slab', 'rim', 'soil', 'track']) assert.match(t[k], hex, `${at} ${k}`);
     for (const c of [...t.bg, ...t.b, ...t.tree, ...Object.values(t.mark), t.sun[0], t.amb[0], t.amb[1]]) assert.match(c, hex, at);
     assert.equal(t.sun[2].length, 3, at);
+    if (t.lit) { assert.match(t.windows, hex, at); for (const c of [...t.lit, ...t.neon]) assert.match(c, hex, at); }
   }
   assert.equal(theme('paper').track, '#ff3b1f'); // 原本三種模型的原色不變
   // 文字與底色對比：主要文字 4.5 以上、次要 3 以上
   const L = (h) => { const v = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
   const cr = (a, b) => { const [x, y] = [L(a), L(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+  for (const id of ['retro', 'magic', 'cyber', 'japan', 'gothic']) { const t = theme(id); for (const bg of t.bg) { assert.ok(cr(t.ink, bg) > 4.5, `${id} ink ${cr(t.ink, bg).toFixed(2)}`); assert.ok(cr(t.sub, bg) > 2.9, `${id} sub ${cr(t.sub, bg).toFixed(2)}`); } assert.ok(cr(t.band, '#ffffff') > 3, `${id} band`); }
   for (const p in PALETTES) for (const bg of PALETTES[p].bg) { const t = theme('wood', p); assert.ok(cr(t.ink, bg) > 4.5, `${p} ink`); assert.ok(cr(t.sub, bg) > 3, `${p} sub ${cr(t.sub, bg).toFixed(2)}`); assert.ok(cr(t.band, '#ffffff') > 3, `${p} band ${cr(t.band, '#ffffff').toFixed(2)}`); }
+});
+
+test('Blender 建築組：資料完整，地標類型齊全', async () => {
+  const { gunzipSync } = await import('node:zlib');
+  for (const k of ['japan', 'gothic', 'magic', 'cyber', 'retro', 'marks']) {
+    const { models, data } = (await import(`../js/kits/${k}.js`)).default, raw = gunzipSync(Buffer.from(data, 'base64')), buf = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length);
+    if (k !== 'marks') { assert.ok(models.filter((m) => m.kind === 'house').length >= 6, k); assert.ok(models.filter((m) => m.kind === 'tower').length >= 3, k); }
+    for (const m of models) { const n = m.v[1], idx = new Uint16Array(buf, m.i[0], m.i[1]), role = new Uint8Array(buf, m.v[0] + n * 9, n); assert.equal(m.i[1] % 3, 0); assert.ok(idx.every((i) => i < n), m.name); assert.ok(role.every((r) => r < 16), m.name); assert.ok(m.h > .5 && m.r > .3 && m.r < .9, `${k}/${m.name} ${m.h} ${m.r}`); }
+    if (k === 'marks') { const src = readFileSync(new URL('../js/landmarks.js', import.meta.url), 'utf8'), types = [...src.match(/const RADIUS = \{([^}]*)\}/)[1].matchAll(/(\w+):/g)].map((q) => q[1]); assert.deepEqual(models.map((m) => m.name).sort(), types.sort()); }
+  }
 });

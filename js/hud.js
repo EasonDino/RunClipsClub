@@ -75,6 +75,7 @@ function grain(g, w, h) {
   g.drawImage(grainCache, 0, 0);
 }
 function marker(g, t, [x, y], sec) {
+  if (t.px) { const q = 5, k = Math.floor(sec * 5) % 3, sq = (r, c) => { g.fillStyle = c; g.fillRect(Math.round((x - r) / q) * q, Math.round((y - r) / q) * q, r * 2, r * 2); }; g.save(); sq(20, t.ink); sq(15, '#ffffff'); sq(10, t.track); g.globalAlpha = .55 - k * .15; g.strokeStyle = t.track; g.lineWidth = 5; const r = 30 + k * 10; g.strokeRect(Math.round((x - r) / q) * q, Math.round((y - r) / q) * q, r * 2, r * 2); g.restore(); return; } // 點陣像素風用方形游標
   const r = 13, k = (sec * 1.3) % 1; g.save(); g.globalAlpha = (1 - k) * .8; g.strokeStyle = t.track; g.lineWidth = 4; g.beginPath(); g.arc(x, y, r + k * 44, 0, 7); g.stroke(); g.globalAlpha = 1;
   const a = g.createRadialGradient(x, y, 4, x, y, 60); a.addColorStop(0, t.track + 'cc'); a.addColorStop(1, t.track + '00'); g.fillStyle = a; g.beginPath(); g.arc(x, y, 60, 0, 7); g.fill();
   g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.lineWidth = 5; g.strokeStyle = t.track; g.stroke(); g.restore();
@@ -100,9 +101,16 @@ let veil = null;
 function faded(L, src, zoom) {
   if (!L.fades || zoom < .001) return src;
   if (!veil || veil.width !== L.w || veil.height !== L.h) veil = makeCanvas(L.w, L.h);
-  zoom = clamp(zoom * 3); const q = veil.getContext('2d'); q.globalCompositeOperation = 'copy'; q.drawImage(src, 0, 0); q.globalCompositeOperation = 'destination-in';
+  zoom = clamp(zoom * 3); const q = veil.getContext('2d'); q.globalCompositeOperation = 'copy'; q.imageSmoothingEnabled = false; q.drawImage(src, 0, 0, L.w, L.h); q.globalCompositeOperation = 'destination-in';
   for (const [d, a, b] of L.fades) { const s = d === 'x' ? q.createLinearGradient(a * L.u, 0, b * L.u, 0) : q.createLinearGradient(0, a * L.u, 0, b * L.u); s.addColorStop(0, `rgba(0,0,0,${1 - zoom})`); s.addColorStop(1, '#000'); q.fillStyle = s; q.fillRect(0, 0, L.w, L.h); }
   return veil;
+}
+
+/** 光暈：縮小後自乘留下亮部，再放大疊回去（不用 ctx.filter，Safari 不支援） */
+let halo = null;
+function bloom(g, src, L, k) {
+  for (const n of [10, 28]) { const w = Math.round(L.w / n), h = Math.round(L.h / n); halo ||= makeCanvas(w, h); halo.width = w; halo.height = h; const q = halo.getContext('2d'); q.imageSmoothingQuality = 'high'; q.drawImage(src, 0, 0, w, h); q.globalCompositeOperation = 'multiply'; q.drawImage(src, 0, 0, w, h);
+    g.save(); g.globalCompositeOperation = 'screen'; g.globalAlpha = k * .6; g.imageSmoothingQuality = 'high'; g.drawImage(halo, 0, 0, L.w, L.h); g.restore(); }
 }
 
 /** 畫一格影片：背景 → 大數字 → 城市 → 跑者 → 面板。shot 見 camera.js */
@@ -110,8 +118,9 @@ export function drawFrame(g, L, city, hud, shot) {
   const t = hud.t, { km, sec, zoom } = shot, p = city.render(shot);
   g.setTransform(1, 0, 0, 1, 0, 0); backdrop(g, t, L.w, L.h);
   const scaled = (fn) => { g.save(); g.scale(L.u, L.u); fn(); g.restore(); };
-  if (L.withPanel) scaled(() => hud.head(g, km, L.head));
-  g.drawImage(faded(L, city.canvas, zoom), 0, 0);
+  if (L.withPanel) scaled(() => { const by = hud.head(g, km, L.head); if (L.tall) L = { ...L, fades: [['y', by + 4, by + 130], L.fades[1]] }; }); // 城市淡出的位置跟著大數字下緣
+  const pic = faded(L, city.canvas, zoom); g.imageSmoothingEnabled = !t.px; g.drawImage(pic, 0, 0, L.w, L.h); g.imageSmoothingEnabled = true;
+  if (t.bloom) bloom(g, pic, L, t.bloom);
   if (L.names !== false && city.d.marks.length) scaled(() => tags(g, hud, city.markPoints(), L, sec, zoom));
   if (p && sec > 2) scaled(() => { g.globalAlpha = clamp((sec - 2) * 4); marker(g, t, [p[0] / L.u, p[1] / L.u], sec); });
   if (t.grain) grain(g, L.w, L.h);

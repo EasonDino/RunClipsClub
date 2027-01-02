@@ -2,7 +2,8 @@
 import * as T from '../vendor/libs.js';
 import { buildHeights, makeCanvas } from './terrain.js';
 import { buildLandmark, blocks } from './landmarks.js';
-import { buildHouse, buildTower, regrid, NOISE, SKIN, HATCH } from './forms.js';
+import { buildHouse, buildTower, regrid, NOISE, SKIN, HATCH, DITHER, DITHER_END } from './forms.js';
+import { kitMaterial, kitDepth, placeKit } from './kit.js';
 import { S, makeHouses, makeTrees, groundCanvas, towerH } from './citydata.js';
 
 T.ColorManagement.enabled = false;
@@ -37,8 +38,8 @@ class Mesher {
 }
 
 export class City {
-  constructor({ model: t, city: d, route, area, dem, vec, exaggeration = 3, mobile = false }) {
-    Object.assign(this, { t, d, route, mobile });
+  constructor({ model: t, city: d, route, area, dem, vec, exaggeration = 3, mobile = false, kits = null }) {
+    Object.assign(this, { t, d, route, mobile, kits });
     // 地形
     const cells = d.rp.filter((_, i) => i % Math.ceil(route.n / 600) === 0).map(([x, z]) => clamp(Math.round((z / S + .5) * (G - 1)), 0, G - 1) * G + clamp(Math.round((x / S + .5) * (G - 1)), 0, G - 1));
     const H = buildHeights(dem, area, G, G, cells, vec), sorted = Float32Array.from(H.grid).sort(), lo = sorted[Math.floor(sorted.length * .01)], k = S / area.km / 1000 * exaggeration;
@@ -48,7 +49,7 @@ export class City {
     this.houses = makeHouses(d, t.lot); this.trees = makeTrees(d, mobile ? 2200 : 3600);
     this.setupRoute();
     this.azimuth = 0; // 北朝上
-    this.houses = regrid(this.houses, t.form, d);
+    this.houses = kits ? this.cast(this.houses) : regrid(this.houses, t.form, d);
     if (d.marks.length) { // 地標優先：整段影片裡會擋到地標的樓不蓋（200 公尺以上的超高樓本身就是地標，保留）
       const A = [-.2, -.1, 0, .1, .2].map((a) => this.azimuth + a), lot = (x, z) => this.ground(x, z), low = Math.min(...d.marks.map((l) => lot(l.x, l.z))), free = (x, z, h, w) => !blocks(d.marks, A, PITCH, x, z, h + Math.max(0, lot(x, z) - low), w);
       this.houses = this.houses.filter((b) => free(b.x, b.z, b.h, Math.max(b.w, b.d) / 2));
@@ -65,7 +66,7 @@ export class City {
   setupRoute() {
     const { route, d } = this, n = route.n, km = route.total / 1000, step = km / (n - 1);
     const len = d.rp.reduce((s, p, i) => s + (i ? Math.hypot(p[0] - d.rp[i - 1][0], p[1] - d.rp[i - 1][1]) : 0), 0), unit = len / (n - 1), r = Math.max(1, Math.round(.07 / Math.max(unit, 1e-4)));
-    const near = this.houses.filter((_, i) => i % 3 === 0), cover = clamp(near.length * 3 / 1500); // 樓越少，軌跡越貼近地面
+    const near = this.houses.filter((_, i) => i % 3 === 0), cover = this.kits ? clamp(near.length * 3 / 120) : clamp(near.length * 3 / 1500); // 樓越少，軌跡越貼近地面
     const lift = .3 + 1.15 * cover;
     this.runs = [];
     for (let i = 0; i < n;) {
@@ -86,7 +87,7 @@ export class City {
 
   build() {
     const { t, d } = this;
-    const r = this.r = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    const r = this.r = new T.WebGLRenderer({ antialias: !t.px, alpha: true, preserveDrawingBuffer: true });
     r.setPixelRatio(1); r.setClearColor(0, 0); r.outputColorSpace = T.LinearSRGBColorSpace; r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap;
     const sc = this.sc = new T.Scene(); this.cam = new T.PerspectiveCamera(27, 1, 1, 400); this.u = { uGrow: { value: 1 } };
     const head = 'uniform float uGrow;attribute float aBase;float grow(float y,float s){float g=clamp(uGrow*1.7-fract(s*7.)*.7,0.,1.);g=1.-pow(1.-g,3.);return aBase+(y-aBase)*g;}';
@@ -94,7 +95,8 @@ export class City {
 
     const m = new Mesher(), pick = (s) => t.b[Math.floor(s * 997) % t.b.length], tile = (s) => rgb(t.roofs ? t.roofs[Math.floor(s * 613) % t.roofs.length] : t.roof || pick(s));
     const marks = () => { m.plain = true; m.keepUv = t.mode === 2; for (const l of d.marks) buildLandmark(m, l, { ...t.mark, rgb }, this.ground(l.x, l.z) + .02, this.azimuth - .35); m.plain = false; }; // 地標牆面不套用窗格
-    if (t.form) { // 半透明材質需要由遠到近排序，地標先畫
+    if (this.kits) this.raise(head);
+    else if (t.form) { // 半透明材質需要由遠到近排序，地標先畫
       marks(); const far = this.azimuth, depth = (x, z) => -Math.sin(far) * x + Math.cos(far) * z;
       const jobs = this.houses.map((b) => [depth(b.x, b.z), () => this.house(m, b, pick, tile)]); this.towers(m, pick, (o) => jobs.push([depth(o.x, o.z), () => buildTower(m, t.form, { ...o, tile: tile(o.s) })]));
       jobs.sort((a, b) => a[0] - b[0]).forEach((j) => j[1]());
@@ -138,6 +140,7 @@ export class City {
       im.castShadow = im.receiveShadow = true; sc.add(im);
     }
     this.land();
+    if (t.px) { const seen = new Set(); sc.traverse((o) => { const e = o.material; if (!e || seen.has(e)) return; seen.add(e); const was = e.onBeforeCompile; e.onBeforeCompile = function (s, r2) { was?.call(this, s, r2); s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${DITHER}`).replace('#include <dithering_fragment>', DITHER_END); }; e.customProgramCacheKey = () => `px-${e.uuid}`; }); }
     const sun = new T.DirectionalLight(t.sun[0], t.sun[1]), a = this.azimuth, [sx, sy, sz] = t.sun[2]; // 光跟著觀看方位走，永遠從鏡頭左前方打過來
     sun.position.set(sx * Math.cos(a) - sz * Math.sin(a), sy, sx * Math.sin(a) + sz * Math.cos(a)).multiplyScalar(2.4); sun.castShadow = true;
     if (t.skin === 'glass') sun.shadow.intensity = .5;
@@ -148,6 +151,31 @@ export class City {
       const tube = (rad, o, order) => { const g = new T.TubeGeometry(q.curve, q.n, rad, 7), me = new T.Mesh(g, new T.MeshBasicMaterial({ color: t.track, ...o })); me.renderOrder = order; me.frustumCulled = false; sc.add(me); return me; };
       q.tubes = [tube(.15, { transparent: true, opacity: .6, depthTest: false }, 4), tube(.165, {}, 6)]; // 第一條在被樓擋住時仍看得到
     }
+  }
+
+  /** 為每塊地挑一棟 Blender 模型：矮的選矮房，高的選高房 */
+  cast(list) {
+    const H = this.kits.city.map((m, i) => ({ m, i })).filter((q) => q.m.kind === 'house').sort((a, b) => a.m.h - b.m.h), n = H.length;
+    return list.map((b) => {
+      const k = (b.s * 71.3) % 1, up = clamp((b.h - 1) / 2.4), i = Math.min(n - 1, Math.floor((up * .55 + k * (.72 - up * .27)) * n)), q = H[H[i].m.name === 'grove' && (b.s * 19.3) % 1 > .3 ? (i + 1) % n : i], s = Math.min(b.w, b.d * 1.12) / 2 / q.m.r * 1.16, sy = s * clamp(b.h / (q.m.h * s), .92, 1.22), t = (b.s * 37.7) % 1;
+      return { ...b, m: q.i, k: s, sy, h: q.m.h * sy, a: t > .88 ? Math.PI / 2 : t > .76 ? -Math.PI / 2 : 0 };
+    });
+  }
+  /** 擺放 Blender 建築組與地標 */
+  raise(head) {
+    const { t, d, kits } = this, c = (L, s, k = 1) => rgb(L[Math.floor(s * 997) % L.length]).map((v) => Math.min(1, v * k)), grow = { u: this.u, head: head.replace('attribute float aBase;', '').replace(/float grow\(float y,float s\)\{/, 'float growK(float s){').replace('return aBase+(y-aBase)*g;', 'return g;') };
+    const L = Object.assign([...t.neon, ...t.neon, ...t.neon, ...t.neon].slice(0, 4), { glow: t.glow ?? .35 }), depth = kitDepth(grow), items = [], T1 = kits.city.map((m, i) => ({ m, i })).filter((q) => q.m.kind === 'tower'), used = [];
+    this.towers(null, () => t.b[0], (o) => {
+      // 真實高樓多半又細又高，縮到這個比例會看不清楚，因此放大基地並拉高
+      const H = Math.max(2.3, (o.hi - o.lo) * 1.45), e = T1[Math.floor(((o.s * 97.3) % 1) * T1.length)], s = clamp(H / e.m.h, .78, Math.max(1.5, o.r * 1.5)), R = s * e.m.r;
+      if (Math.abs(o.x) > S / 2 - R || Math.abs(o.z) > S / 2 - R || used.some((q) => Math.hypot(q[0] - o.x, q[1] - o.z) < q[2] + R * .9) || d.marks.some((l) => Math.hypot(l.x - o.x, l.z - o.z) < l.r + R * .8)) return;
+      used.push([o.x, o.z, R]); items.push({ m: e.i, x: o.x, z: o.z, y: o.y, s, sy: clamp(H / e.m.h, s * .9, s * 1.4), a: 0, seed: o.s, wall: c(t.b, o.s), roof: c(t.roofs, (o.s * 3.7) % 1) });
+    });
+    this.houses = this.houses.filter((b) => !used.some((q) => Math.hypot(q[0] - b.x, q[1] - b.z) < q[2] + Math.min(b.w, b.d) * .38));
+    for (const b of this.houses) { const g = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([p, q]) => this.ground(b.x + p * b.w * .4, b.z + q * b.d * .4)); items.push({ m: b.m, x: b.x, z: b.z, y: Math.min(...g) - .01, s: b.k, sy: b.sy, a: b.a, seed: b.s, wall: c(t.b, b.s, .95 + .1 * ((b.s * 53) % 1)), roof: c(t.roofs, (b.s * 3.7) % 1, .94 + .12 * ((b.s * 91) % 1)) }); }
+    for (const m of placeKit(kits.city, items, kitMaterial(t.kitC, grow, L), depth)) this.sc.add(m);
+    const k = t.mark, marks = d.marks.map((l) => { const i = kits.marks.findIndex((m) => m.name === l.type), m = kits.marks[i], s = l.r / m.r; l.top = m.h * s; return { m: i, x: l.x, z: l.z, y: this.ground(l.x, l.z) + .02, s, sy: s, a: .3, seed: .3, wall: rgb(k.wall), roof: rgb(k.roof) }; });
+    for (const m of placeKit(kits.marks, marks, kitMaterial({ ...t.kitC, wall2: k.wall2, stone: k.stone, timber: k.dark, red: k.accent, gold: k.gold, green: k.green, white: k.wall }, grow, L), depth)) this.sc.add(m);
   }
 
   house(m, b, pick, tile) {
@@ -197,7 +225,7 @@ export class City {
   }
 
   /** view: { w, h, D 鏡頭距離, ox, oy 城市中心在畫面上的比例位置 } */
-  setView(v) { this.view = v; this.r.setSize(v.w, v.h, false); this.cam.aspect = v.w / v.h; this.cam.setViewOffset(v.w, v.h, v.w * (.5 - v.ox), v.h * (.5 - v.oy), v.w, v.h); this.cam.updateProjectionMatrix(); this.lastG = -1; }
+  setView(v) { this.view = v; const px = this.t.px ? Math.max(2, Math.round(Math.min(v.w, v.h) / this.t.px)) : 1; this.r.setSize(Math.round(v.w / px), Math.round(v.h / px), false); this.cam.aspect = v.w / v.h; this.cam.setViewOffset(v.w, v.h, v.w * (.5 - v.ox), v.h * (.5 - v.oy), v.w, v.h); this.cam.updateProjectionMatrix(); this.lastG = -1; }
 
   /** 跟拍時鏡頭對準的位置：跑者前後半秒的平均，轉彎才不會晃 */
   focus(shot) {
@@ -216,7 +244,7 @@ export class City {
     }
     for (const q of this.runs) { const n = Math.floor(clamp((km - q.a) / (q.b - q.a)) * q.n); for (const m of q.tubes) { m.geometry.setDrawRange(0, n * 42); m.visible = n > 0; } }
     // 距離等比縮放，視線中心同步移動，起點會直直放大、不會繞路
-    const far = v.D * (1 + .12 * (1 - grown) + .2 * Math.abs(Math.sin(az))), D = far * v.near ** zoom, w = (1 - v.near ** zoom) / (1 - v.near), P = PITCH + .1 * zoom;
+    const near = this.kits ? v.near * .8 : v.near; const far = v.D * (1 + .12 * (1 - grown) + .2 * Math.abs(Math.sin(az))), D = far * near ** zoom, w = (1 - near ** zoom) / (1 - near), P = PITCH + .1 * zoom;
     const c = new T.Vector3(0, Math.min(1.2, this.relief * .3), 0); if (zoom > 0) c.lerp(this.focus(shot), w);
     const mix = (a, b) => a + (b - a) * zoom; cam.setViewOffset(v.w, v.h, v.w * (.5 - mix(v.ox, v.nx)), v.h * (.5 - mix(v.oy, v.ny)), v.w, v.h);
     cam.position.set(c.x - Math.sin(az) * Math.cos(P) * D, c.y + Math.sin(P) * D, c.z + Math.cos(az) * Math.cos(P) * D); cam.lookAt(c); cam.updateMatrixWorld();
@@ -225,7 +253,7 @@ export class City {
     return [(p.x * .5 + .5) * v.w, (.5 - p.y * .5) * v.h];
   }
   /** 地標頂端在畫面上的位置，標名稱用 */
-  markPoints() { return this.d.marks.map((l) => { const p = new T.Vector3(l.x, this.ground(l.x, l.z) + ({ tower: 6.9, wheel: 4.6, pagoda: 5.5, church: 5.2, castle: 5, stadium: 2.3, dome: 2 }[l.type] || 3.6), l.z).project(this.cam); return { ...l, at: [(p.x * .5 + .5) * this.view.w, (.5 - p.y * .5) * this.view.h], depth: p.z }; }); }
+  markPoints() { return this.d.marks.map((l) => { const p = new T.Vector3(l.x, this.ground(l.x, l.z) + (l.top ? l.top + .12 : { tower: 6.9, wheel: 4.6, pagoda: 5.5, church: 5.2, castle: 5, stadium: 2.3, dome: 2 }[l.type] || 3.6), l.z).project(this.cam); return { ...l, at: [(p.x * .5 + .5) * this.view.w, (.5 - p.y * .5) * this.view.h], depth: p.z }; }); }
   get canvas() { return this.r.domElement; }
   dispose() { this.sc?.traverse((o) => { o.geometry?.dispose(); for (const m of [o.material, o.customDepthMaterial]) { m?.map?.dispose(); m?.dispose(); } }); this.r?.dispose(); this.r?.forceContextLoss?.(); }
 }

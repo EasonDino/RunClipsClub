@@ -12,8 +12,8 @@ const grown = (P, x, z, k, turn = 0) => P.map(([a, b]) => { const c = Math.cos(t
 /** 圓柱面，法線平滑 */
 function tube(m, x, z, a, b, y0, y1, s, col, base, n = 16, ny = 0) {
   for (let i = 0; i < n; i++) { const t = -i / n * TAU, u = -(i + 1) / n * TAU, p = [Math.cos(t), Math.sin(t)], q = [Math.cos(u), Math.sin(u)], N = ([c, d]) => [c * Math.sqrt(1 - ny * ny), ny, d * Math.sqrt(1 - ny * ny)], V = ([c, d], r, y) => [x + c * r, y, z + d * r];
-    const A = [V(p, a, y0), N(p), [0, y0 - base]], B = [V(q, a, y0), N(q), [1, y0 - base]], C = [V(q, b, y1), N(q), [1, y1 - base]], D = [V(p, b, y1), N(p), [0, y1 - base]];
-    for (const [v, nn, uv] of [A, B, C, A, C, D]) m.vert(v, nn, uv, [s, 1, y1 - base], col, base); }
+    const W = TAU * Math.max(a, b) / n, A = [V(p, a, y0), N(p), [0, y0 - base]], B = [V(q, a, y0), N(q), [W, y0 - base]], C = [V(q, b, y1), N(q), [W, y1 - base]], D = [V(p, b, y1), N(p), [0, y1 - base]];
+    for (const [v, nn, uv] of [A, B, C, A, C, D]) m.vert(v, nn, uv, [s, W, y1 - base], col, base); }
 }
 const cap = (m, x, z, r, y, s, col, base, n = 16) => { for (let i = 0; i < n; i++) { const t = -i / n * TAU, u = -(i + 1) / n * TAU; for (const v of [[x, y, z], [x + Math.cos(t) * r, y, z + Math.sin(t) * r], [x + Math.cos(u) * r, y, z + Math.sin(u) * r]]) m.vert(v, [0, 1, 0], [5, 5], [s, 10, -10], col, base); } };
 const dome = (m, x, z, r, h, y, s, col, base, n = 16) => { for (let i = 0; i < 4; i++) { const a = i / 4 * TAU / 4, b = (i + 1) / 4 * TAU / 4; tube(m, x, z, r * Math.cos(a), r * Math.cos(b) + .001, y + h * Math.sin(a), y + h * Math.sin(b), s, col, base, n, Math.sin((a + b) / 2)); } };
@@ -109,6 +109,9 @@ export const SKIN = {
   voxel: 'vec2 q=fract(vU/.3+.0005),w=fwidth(vU/.3);if(vI.y>.01&&vU.x<4.)diffuseColor.rgb*=1.-.2*max(1.-smoothstep(w.x*.5,w.x*1.5,min(q.x,1.-q.x)),1.-smoothstep(w.y*.5,w.y*1.5,min(q.y,1.-q.y)));',
   glass: 'if(vI.y>.01){float k=clamp(vU.y/max(vI.z,.01),0.,1.);if(vRoof>.5)k=1.;diffuseColor.rgb=mix(diffuseColor.rgb*.95,mix(diffuseColor.rgb,vec3(1.),.7),k);diffuseColor.a=vRoof>.5?.7:mix(.7,.3,k);}',
 };
+/** 點陣像素：低解析度渲染後，把顏色壓成少數階調並以 4×4 網點過渡 */
+export const DITHER = 'float b2(vec2 a){a=floor(a);return fract(a.x/2.+a.y*a.y*.75);}';
+export const DITHER_END = '{vec2 a=gl_FragCoord.xy;float b=b2(a*.5)*.25+b2(a);gl_FragColor.rgb=floor(clamp(gl_FragColor.rgb,0.,1.)*7.+b*.6+.2)/7.;}';
 /** 版畫：把明暗換成線條粗細。地面與建築共用 */
 export const HATCH = (ink, wallExpr) => `{ float l=dot(gl_FragColor.rgb,vec3(.3,.59,.11)),b=dot(diffuseColor.rgb,vec3(.3,.59,.11)),s=clamp(1.18-l/max(b,.05),0.,1.);float wl=${wallExpr};
   float c=wl>.5?vP.y/.17:(vP.x+vP.z*.5)/.2,f=abs(fract(c)-.5)*2.,w=fwidth(c)*2.;float a=smoothstep(f-w,f+w,s*.95)*step(.12,s);

@@ -5,6 +5,7 @@ import { buildRoute } from './route.js';
 import { MODELS, PALETTES, theme, FONTS, loadFonts } from './themes.js';
 import { THUMBS } from './model-thumbs.js';
 import { PANELS } from './panels.js';
+import { loadKit } from './kit.js';
 import { loadDem, loadVector, clearTileCache } from './tiles.js';
 import { blockArea, cityData } from './citydata.js';
 import { City } from './scene.js';
@@ -130,9 +131,11 @@ async function generate() {
     if (vec.failed) notes.push('有部分地圖沒有下載成功，城市可能缺一塊，重新產生一次通常可以補齊。');
     if (dem.failed === dem.tiles.length) notes.push('地形資料下載失敗，這次以平地呈現。');
 
+    const kit = args.look.model.kit; let kits = null;
+    if (kit) { const [a, b] = await Promise.all([loadKit(kit), loadKit('marks')]).catch((e) => { console.error(e); throw new TrackError('建築模型下載失敗，請確認網路後再按一次「開始產生」，或改選其他城市模型。'); }); kits = { city: a, marks: b }; }
     progress('蓋城市', 0.16); await pause(40);
     const data = cityData({ area, vec, route, landmarks: $('#marks').checked }); await pause();
-    city = new City({ model: args.look.model, city: data, route, area, dem, vec, exaggeration: +$('#exag').value, mobile }); await pause();
+    city = new City({ model: args.look.model, city: data, route, area, dem, vec, exaggeration: +$('#exag').value, mobile, kits }); await pause();
     city.build();
     if (data.sparse && city.houses.length > 50) notes.push('這一帶的公開地圖很少標示建築，樓房是依市區範圍估計的。');
 
